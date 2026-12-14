@@ -9,7 +9,7 @@ import { toUser, User } from './user.model'
 import { UpdateProfileInput, UpdateEmailInput, UpdatePasswordInput } from './user.inputs'
 
 import { ApiErrors, ApiSignedIn } from '../http/api-responses'
-import { userInputError, ERROR_MESSAGES } from '../http/errors'
+import { ifAlreadyExists, userInputError, ERROR_MESSAGES } from '../http/errors'
 import { PasswordUtils } from '../utils/password.utils'
 import { AuthCookies } from '../auth/auth-cookies'
 import { AuthService } from '../auth/auth.service'
@@ -112,7 +112,7 @@ export class MeController implements OnModuleInit {
           email: data.email
         }
       })
-    )
+    ).catch(ifAlreadyExists(userInputError(ERROR_MESSAGES.EMAIL_TAKEN)))
 
     await this.rateLimiter.reset('passwordCheckPerAccount', user.id)
 

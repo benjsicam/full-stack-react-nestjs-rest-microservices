@@ -121,6 +121,19 @@ export const ifNotFound =
     throw error
   }
 
+/**
+ * For a write that a unique field may refuse (ALREADY_EXISTS, from the database's unique index): turns that refusal into
+ * `error`, and lets any other error through. The check before the write answers most requests; this answers the ones
+ * that raced it.
+ */
+export const ifAlreadyExists =
+  (replacement: ApiError) =>
+  (error: unknown): never => {
+    if ((error as { code?: number } | undefined)?.code === status.ALREADY_EXISTS) throw replacement
+
+    throw error
+  }
+
 /** The body of an error response, and the headers to add to it. */
 export interface ErrorResponseParts {
   body: ErrorBody

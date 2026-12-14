@@ -71,4 +71,4 @@ export const toPost = ({ id, title, body, published, author, createdAt, updatedA
 export const visibleTo = (viewer?: { id: string }): Record<string, unknown> => (viewer ? { OR: [{ published: true }, { author: viewer.id }] } : { published: true })
 
 /** Whether someone may read a post: a draft is its author's alone. */
-export const isVisibleTo = (post: PostRecord, viewer?: { id: string }): boolean => post.published || post.author === viewer?.id
+export const isVisibleTo = (post: PostRecord, viewer?: { id: string }): boolean => post.published || (viewer !== undefined && post.author === viewer.id)

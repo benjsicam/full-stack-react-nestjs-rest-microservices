@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto'
 import { JwtService } from '@nestjs/jwt'
 import { NestFastifyApplication } from '@nestjs/platform-fastify'
 import Redis from 'ioredis'
-import { NEVER, of, throwError } from 'rxjs'
+import { NEVER, from, lastValueFrom, of, throwError } from 'rxjs'
 import request from 'supertest'
 
 import { RATE_LIMITS, accountKey } from './auth/rate-limiter'
@@ -539,6 +539,14 @@ describe('API gateway (end to end)', () => {
       expectError(await signup('jane@example.com', 'another password'), 400, 'BAD_USER_INPUT', 'Email taken')
     })
 
+    it('rejects the second of two signups that raced for one email, which the database refuses', async () => {
+      // As if both had found the email free: the users service's unique index refuses the second
+      vi.spyOn(users, 'count').mockReturnValueOnce(of({ count: 0 }))
+      vi.spyOn(users, 'create').mockReturnValueOnce(throwError(() => Object.assign(new Error('6 ALREADY_EXISTS: Record already exists.'), { code: 6, details: 'Record already exists.' })))
+
+      expectError(await signup(), 400, 'BAD_USER_INPUT', 'Email taken')
+    })
+
     it.each([
       ['an invalid email', { name: 'Jane', email: 'jane', password: PASSWORD }, ['email must be an email']],
       ['a negative age', { name: 'Jane', email: 'jane@example.com', password: PASSWORD, age: -1 }, ['age must not be less than 0']],
@@ -638,6 +646,16 @@ describe('API gateway (end to end)', () => {
       }
 
       expect((await loginFrom('jane@example.com', 'wrong password', '10.0.4.1')).body.message).toBe('Unable to login')
+    })
+
+    it('holds the failure limit for parallel attempts too', async () => {
+      await signupAndLogin()
+
+      const { limit } = RATE_LIMITS.loginFailuresPerAccountAndIp
+      const results = await Promise.all(Array.from({ length: limit + 5 }, () => loginFrom('jane@example.com', 'wrong password', '10.0.8.1')))
+
+      expect(results.filter(({ status }) => status === 400)).toHaveLength(limit)
+      expect(results.filter(({ status }) => status === 429)).toHaveLength(5)
     })
 
     it("clears an account's failed attempts when it logs in", async () => {
@@ -974,6 +992,37 @@ describe('API gateway (end to end)', () => {
 
         expect((await reset(token, 'brand new password', 'brand new pasword')).body.message).toBe('Error resetting password. Kindly check your passwords.')
         expect((await reset(token)).status).toBe(204)
+      })
+
+      it('signs no one out, and keeps the link, for a new password that is too short', async () => {
+        const { cookie } = await signupAndLogin()
+        const token = await forgotPassword()
+
+        expectError(await reset(token, 'short', 'short'), 400, 'BAD_USER_INPUT', 'Password must be at least 8 characters.')
+        expect((await call('get', '/me', { cookie })).status).toBe(200)
+        expect((await reset(token)).status).toBe(204)
+      })
+
+      it('leaves no session to a login that checked the old password while the reset changed it', async () => {
+        await signupAndLogin()
+
+        const token = await forgotPassword()
+        const update = users.update.bind(users)
+        let racing: Awaited<ReturnType<typeof login>> | undefined
+
+        vi.spyOn(users, 'update').mockImplementationOnce((query) =>
+          from(
+            (async () => {
+              racing = await login()
+
+              return lastValueFrom(update(query))
+            })()
+          )
+        )
+
+        expect((await reset(token)).status).toBe(204)
+        expect(racing?.status).toBe(200)
+        expect((await call('get', '/me', { cookie: cookieHeader(racing?.cookies ?? []) })).status).toBe(401)
       })
 
       it('keeps the link usable when the password could not be saved', async () => {
