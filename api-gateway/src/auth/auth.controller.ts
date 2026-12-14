@@ -9,7 +9,7 @@ import { lastValueFrom } from 'rxjs'
 import { AuthCookies } from './auth-cookies'
 import { AuthService, RefreshSession } from './auth.service'
 import { PASSWORD_RESET_TTL_MINUTES, PasswordResets } from './password-resets'
-import { RateLimiter, accountKey } from './rate-limiter'
+import { RateLimitName, RateLimiter, accountKey } from './rate-limiter'
 import { RefreshAuthGuard } from './refresh-auth.guard'
 import { CurrentUser } from './user.decorator'
 
@@ -88,9 +88,16 @@ export class AuthController implements OnModuleInit {
   @ApiErrors(400, 429)
   async login(@Req() req: FastifyRequest, @Res({ passthrough: true }) res: FastifyReply, @Body() data: LoginUserInput): Promise<User> {
     const account = accountKey(data.email)
+    const ip = this.clientIp(req)
+    const failures: [RateLimitName, string][] = [
+      ['loginFailuresPerAccountAndIp', `${account}:${ip}`],
+      ['loginFailuresPerAccount', account]
+    ]
 
-    // Counted before the account is looked up, and the same for every email, known or not
-    await this.rateLimiter.consume(['loginPerIp', this.clientIp(req)], ['loginPerAccount', account])
+    // Checked before the account is looked up, and the same for every email, known or not. Only failed attempts count
+    // against the account, so that a correct password is not turned away for logins that worked
+    await this.rateLimiter.consume(['loginPerIp', ip])
+    await this.rateLimiter.check(...failures)
 
     // An unknown email gets the same answer, after the same work, as a wrong password, so that neither the message
     // nor the response time tells whether an account exists
@@ -105,10 +112,11 @@ export class AuthController implements OnModuleInit {
     if (isEmpty(user) || !isSame) {
       // The account key (a hash of the email) ties failures together without keeping the email in the logs
       this.logger.warn({ account }, 'Login failed')
+      await this.rateLimiter.record(...failures)
       throw userInputError(ERROR_MESSAGES.LOGIN_FAILED)
     }
 
-    await this.rateLimiter.reset('loginPerAccount', account)
+    await Promise.all(failures.map(([name, key]) => this.rateLimiter.reset(name, key)))
 
     const { accessToken, refreshToken } = await this.authService.startSession(user)
 
@@ -190,28 +198,39 @@ export class AuthController implements OnModuleInit {
     if (data.newPassword !== data.confirmPassword) throw userInputError(ERROR_MESSAGES.RESET_PASSWORD_FAILED)
 
     const invalidLink = userInputError(ERROR_MESSAGES.INVALID_RESET_LINK)
-    const userId = await this.passwordResets.consume(data.token)
+    const claim = await this.passwordResets.consume(data.token)
 
-    if (!userId) throw invalidLink
+    if (!claim) throw invalidLink
 
-    // Every session and access token ends before the password changes: if Redis fails, the password stays as it was,
-    // rather than changing while stolen sessions carry on
-    await this.authService.revokeSessions(userId)
+    const { userId } = claim
+    let user: User | undefined
 
-    const user: User | undefined = await lastValueFrom(
-      this.usersService.update({
-        id: userId,
-        data: {
-          password: await this.passwordUtils.hash(data.newPassword)
-        }
-      })
-    ).catch(ifNotFound(undefined))
+    try {
+      // Every session and access token ends before the password changes: if Redis fails, the password stays as it
+      // was, rather than changing while stolen sessions carry on
+      await this.authService.revokeSessions(userId)
+
+      user = await lastValueFrom(
+        this.usersService.update({
+          id: userId,
+          data: {
+            password: await this.passwordUtils.hash(data.newPassword)
+          }
+        })
+      ).catch(ifNotFound(undefined))
+    } catch (error) {
+      // The password did not change: the link works again, for the rest of its time, so that the user can retry
+      await claim.restore().catch((restoreError: unknown) => this.logger.error({ err: restoreError }, 'Failed to restore a password reset link'))
+      throw error
+    }
 
     // The account was deleted since the link was sent
     if (!user) throw invalidLink
 
     // Whoever locked the account out with wrong passwords no longer stops its owner from logging in
-    await this.rateLimiter.reset('loginPerAccount', accountKey(user.email))
+    const account = accountKey(user.email)
+
+    await Promise.all([this.rateLimiter.reset('loginFailuresPerAccount', account), this.rateLimiter.reset('loginFailuresPerAccountAndIp', `${account}:${this.clientIp(req)}`)])
 
     void this.mailer.send('password-changed', user.email, { name: user.name })
   }

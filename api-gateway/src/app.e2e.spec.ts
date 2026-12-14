@@ -8,7 +8,7 @@ import Redis from 'ioredis'
 import { NEVER, of, throwError } from 'rxjs'
 import request from 'supertest'
 
-import { RATE_LIMITS } from './auth/rate-limiter'
+import { RATE_LIMITS, accountKey } from './auth/rate-limiter'
 import { MAX_JSON_DEPTH } from './commons/decorators'
 import { currentRequestId } from './logging/request-context'
 import { CSRF_HEADER } from './http/security'
@@ -497,6 +497,22 @@ describe('API gateway (end to end)', () => {
       expect((await call('get', '/me', { cookie: cookieHeader(relogin.cookies) })).status).toBe(200)
     })
 
+    it('keeps no email or other personal data in the tokens', async () => {
+      await signup()
+
+      const { cookies } = await login()
+      const tokens = cookies.map((cookie) => cookie.split(';')[0].split('=')[1]).filter(Boolean)
+
+      expect(tokens).toHaveLength(2)
+
+      for (const token of tokens) {
+        const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString())
+
+        expect(JSON.stringify(payload)).not.toContain('jane@example.com')
+        expect(Object.keys(payload).sort()).toEqual(expect.not.arrayContaining(['email', 'name']))
+      }
+    })
+
     it('accepts tokens issued before token versions existed (version 0)', async () => {
       const { user } = await signupAndLogin()
 
@@ -587,27 +603,55 @@ describe('API gateway (end to end)', () => {
     it.each([
       ['an existing account', 'jane@example.com'],
       ['an unknown email', 'nobody@example.com']
-    ])('limits login attempts on %s alike, from any number of addresses', async (_, email) => {
+    ])('limits failed logins on %s alike, from one address', async (_, email) => {
       await signupAndLogin()
 
-      for (let attempt = 0; attempt < RATE_LIMITS.loginPerAccount.limit; attempt++) {
-        expect((await loginFrom(email, 'wrong password', `10.0.0.${attempt}`)).body.message).toBe('Unable to login')
+      for (let attempt = 0; attempt < RATE_LIMITS.loginFailuresPerAccountAndIp.limit; attempt++) {
+        expect((await loginFrom(email, 'wrong password', '10.0.0.1')).body.message).toBe('Unable to login')
       }
 
       // Even with the right password, and in another case
-      expectLimited(await loginFrom(email.toUpperCase(), PASSWORD, '10.0.1.1'))
+      expectLimited(await loginFrom(email.toUpperCase(), PASSWORD, '10.0.0.1'))
+
+      // Someone else's wrong passwords do not lock the owner out
+      expect((await loginFrom(email, PASSWORD, '10.0.0.2')).status).toBe(email === 'jane@example.com' ? 200 : 400)
+    })
+
+    it('limits failed logins on an account from every address together, at a higher limit', async () => {
+      await signupAndLogin()
+
+      const { limit, windowMs } = RATE_LIMITS.loginFailuresPerAccount
+
+      // As if wrong passwords had come from many addresses, one short of the limit
+      await redis.set(`ratelimit:loginFailuresPerAccount:${accountKey('jane@example.com')}`, limit - 1, 'PX', windowMs)
+
+      expect((await loginFrom('jane@example.com', 'wrong password', '10.0.3.1')).body.message).toBe('Unable to login')
+
+      expectLimited(await loginFrom('jane@example.com', PASSWORD, '10.0.3.2'))
+    })
+
+    it('does not count logins that work against the account', async () => {
+      await signupAndLogin()
+
+      for (let attempt = 0; attempt < RATE_LIMITS.loginFailuresPerAccountAndIp.limit + 1; attempt++) {
+        expect((await loginFrom('jane@example.com', PASSWORD, '10.0.4.1')).status).toBe(200)
+      }
+
+      expect((await loginFrom('jane@example.com', 'wrong password', '10.0.4.1')).body.message).toBe('Unable to login')
     })
 
     it("clears an account's failed attempts when it logs in", async () => {
       await signupAndLogin()
 
       for (let round = 0; round < 2; round++) {
-        for (let attempt = 0; attempt < RATE_LIMITS.loginPerAccount.limit - 1; attempt++) {
-          await loginFrom('jane@example.com', 'wrong password', `10.0.${round}.${attempt}`)
+        for (let attempt = 0; attempt < RATE_LIMITS.loginFailuresPerAccountAndIp.limit - 1; attempt++) {
+          await loginFrom('jane@example.com', 'wrong password', '10.0.9.9')
         }
 
         expect((await loginFrom('jane@example.com', PASSWORD, '10.0.9.9')).status).toBe(200)
       }
+
+      await expect(redis.get(`ratelimit:loginFailuresPerAccount:${accountKey('jane@example.com')}`)).resolves.toBeNull()
     })
 
     it('limits login attempts per client address', async () => {
@@ -932,10 +976,23 @@ describe('API gateway (end to end)', () => {
         expect((await reset(token)).status).toBe(204)
       })
 
+      it('keeps the link usable when the password could not be saved', async () => {
+        await signupAndLogin()
+
+        const token = await forgotPassword()
+
+        vi.spyOn(users, 'update').mockReturnValueOnce(throwError(() => Object.assign(new Error('14 UNAVAILABLE'), { code: 14, details: 'No connection established' })))
+
+        expect((await reset(token)).status).toBe(500)
+        expect((await reset(token)).status).toBe(204)
+        expect((await reset(token)).body.message).toBe('This password reset link is invalid or has expired.')
+        expect((await login('jane@example.com', 'brand new password')).status).toBe(200)
+      })
+
       it('lets the owner log in after a reset, though someone locked the account with wrong passwords', async () => {
         await signupAndLogin()
 
-        for (let attempt = 0; attempt < RATE_LIMITS.loginPerAccount.limit; attempt++) await login('jane@example.com', 'wrong password')
+        for (let attempt = 0; attempt < RATE_LIMITS.loginFailuresPerAccountAndIp.limit; attempt++) await login('jane@example.com', 'wrong password')
 
         expect((await login()).status).toBe(429)
 

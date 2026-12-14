@@ -6,7 +6,7 @@ import { ERROR_CODES } from '../api/errors'
 import type { ErrorCode } from '../api/schema'
 
 /** What a handler answers: a status, and a body unless there is none. */
-interface Result {
+export interface Result {
   status: number
   body?: unknown
 }

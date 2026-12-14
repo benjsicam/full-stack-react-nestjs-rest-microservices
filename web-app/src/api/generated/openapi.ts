@@ -1189,9 +1189,9 @@ export interface operations {
             query?: {
                 /** @description A case-insensitive search of the main text field (name, title or text) */
                 q?: string;
-                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default) */
+                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default). Not with `last` or `before`: a page goes one way */
                 first?: number;
-                /** @description The page size, before `before`, between 1 and 100 */
+                /** @description The page size, before `before` (which it needs), between 1 and 100 */
                 last?: number;
                 /** @description The page before this cursor (a previous page's pageInfo.startCursor) */
                 before?: string;
@@ -1598,9 +1598,9 @@ export interface operations {
             query?: {
                 /** @description A case-insensitive search of the main text field (name, title or text) */
                 q?: string;
-                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default) */
+                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default). Not with `last` or `before`: a page goes one way */
                 first?: number;
-                /** @description The page size, before `before`, between 1 and 100 */
+                /** @description The page size, before `before` (which it needs), between 1 and 100 */
                 last?: number;
                 /** @description The page before this cursor (a previous page's pageInfo.startCursor) */
                 before?: string;
@@ -1994,9 +1994,9 @@ export interface operations {
             query?: {
                 /** @description A case-insensitive search of the main text field (name, title or text) */
                 q?: string;
-                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default) */
+                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default). Not with `last` or `before`: a page goes one way */
                 first?: number;
-                /** @description The page size, before `before`, between 1 and 100 */
+                /** @description The page size, before `before` (which it needs), between 1 and 100 */
                 last?: number;
                 /** @description The page before this cursor (a previous page's pageInfo.startCursor) */
                 before?: string;
@@ -2057,9 +2057,9 @@ export interface operations {
             query?: {
                 /** @description A case-insensitive search of the main text field (name, title or text) */
                 q?: string;
-                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default) */
+                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default). Not with `last` or `before`: a page goes one way */
                 first?: number;
-                /** @description The page size, before `before`, between 1 and 100 */
+                /** @description The page size, before `before` (which it needs), between 1 and 100 */
                 last?: number;
                 /** @description The page before this cursor (a previous page's pageInfo.startCursor) */
                 before?: string;
@@ -2122,9 +2122,9 @@ export interface operations {
             query?: {
                 /** @description A case-insensitive search of the main text field (name, title or text) */
                 q?: string;
-                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default) */
+                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default). Not with `last` or `before`: a page goes one way */
                 first?: number;
-                /** @description The page size, before `before`, between 1 and 100 */
+                /** @description The page size, before `before` (which it needs), between 1 and 100 */
                 last?: number;
                 /** @description The page before this cursor (a previous page's pageInfo.startCursor) */
                 before?: string;
@@ -2450,9 +2450,9 @@ export interface operations {
             query?: {
                 /** @description A case-insensitive search of the main text field (name, title or text) */
                 q?: string;
-                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default) */
+                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default). Not with `last` or `before`: a page goes one way */
                 first?: number;
-                /** @description The page size, before `before`, between 1 and 100 */
+                /** @description The page size, before `before` (which it needs), between 1 and 100 */
                 last?: number;
                 /** @description The page before this cursor (a previous page's pageInfo.startCursor) */
                 before?: string;
@@ -2549,9 +2549,9 @@ export interface operations {
             query?: {
                 /** @description A case-insensitive search of the main text field (name, title or text) */
                 q?: string;
-                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default) */
+                /** @description The page size, after `after` (or from the start), between 1 and 100 (25 by default). Not with `last` or `before`: a page goes one way */
                 first?: number;
-                /** @description The page size, before `before`, between 1 and 100 */
+                /** @description The page size, before `before` (which it needs), between 1 and 100 */
                 last?: number;
                 /** @description The page before this cursor (a previous page's pageInfo.startCursor) */
                 before?: string;

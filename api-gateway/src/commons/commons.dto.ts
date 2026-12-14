@@ -144,10 +144,10 @@ export class SearchQuery {
 
 /** The search and cursor pagination parameters of the list endpoints; `where` and `orderBy` are added per resource. */
 export class PageQuery extends SearchQuery {
-  @OptionalQueryInt({ description: `The page size, after \`after\` (or from the start), between 1 and ${MAX_PAGE_SIZE} (25 by default)`, minimum: 1, maximum: MAX_PAGE_SIZE })
+  @OptionalQueryInt({ description: `The page size, after \`after\` (or from the start), between 1 and ${MAX_PAGE_SIZE} (25 by default). Not with \`last\` or \`before\`: a page goes one way`, minimum: 1, maximum: MAX_PAGE_SIZE })
   first?: number
 
-  @OptionalQueryInt({ description: `The page size, before \`before\`, between 1 and ${MAX_PAGE_SIZE}`, minimum: 1, maximum: MAX_PAGE_SIZE })
+  @OptionalQueryInt({ description: `The page size, before \`before\` (which it needs), between 1 and ${MAX_PAGE_SIZE}`, minimum: 1, maximum: MAX_PAGE_SIZE })
   last?: number
 
   @OptionalString({ description: "The page before this cursor (a previous page's pageInfo.startCursor)" })

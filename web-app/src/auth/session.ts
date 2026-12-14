@@ -46,12 +46,14 @@ export const endSession = (queryClient: QueryClient): void => {
 
 /**
  * The signed-in user (null when no one is), whether that is still being found out, and the error that kept it from
- * being found out (the gateway could not be reached), which is not the same as no one being signed in.
+ * being found out (the gateway could not be reached), which is not the same as no one being signed in. A signed-in
+ * user whose check fails stays signed in; a signed-out one gets the error, not the signed-out pages, since they may
+ * have logged in elsewhere meanwhile.
  */
 export const useSession = () => {
   const { data, isPending, error, refetch } = useQuery({ queryKey: SESSION_QUERY_KEY, queryFn: fetchViewer, staleTime: SESSION_STALE_TIME_MS })
 
-  return { viewer: data ?? null, isPending, error: data === undefined ? error : null, retry: () => void refetch() }
+  return { viewer: data ?? null, isPending, error: data ? null : error, retry: () => void refetch() }
 }
 
 /** Updates the signed-in user after a change to their account. */
@@ -67,7 +69,9 @@ export const useLogin = () => {
 
   return useMutation({
     mutationFn: login,
-    onSuccess: (viewer) => {
+    onSuccess: async (viewer) => {
+      // A session check sent before the login would answer that no one is signed in, over the user who just did
+      await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY })
       forgetOtherQueries(queryClient)
       queryClient.setQueryData(SESSION_QUERY_KEY, viewer)
     }
