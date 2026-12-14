@@ -3,14 +3,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { userPath } from '../app/routes.constants'
-import { request } from '../graphql/client'
 import { Button } from '../ui/Button'
 import { BUTTON_VARIANTS } from '../ui/button.constants'
 import { DateTime } from '../ui/DateTime'
 import { ErrorMessage } from '../ui/Feedback'
 import { TextAreaField } from '../ui/Field'
 import { useForm } from '../ui/use-form'
-import { DELETE_COMMENT, UPDATE_COMMENT } from './comments.operations'
+import { deleteComment as removeComment, updateComment as saveComment } from './comments.api'
 import { COMMENTS_QUERY_KEYS, postCommentsQuery, type CommentItem } from './comments.queries'
 
 const MODES = { VIEW: 'view', EDIT: 'edit', CONFIRM_DELETE: 'confirm-delete' } as const
@@ -33,22 +32,18 @@ export const CommentEntry = ({ post, comment, isAuthor, isFresh }: CommentEntryP
   const listKey = postCommentsQuery(post).queryKey
 
   const updateComment = useMutation({
-    mutationFn: () => request(UPDATE_COMMENT, { id: comment.id, data: { text: values.text } }),
-    onSuccess: ({ updateComment }) => {
-      const updated = updateComment.comment
-
-      if (updated) {
-        queryClient.setQueryData(listKey, (data) => data && { ...data, pages: data.pages.map((page) => ({ ...page, nodes: page.nodes.map((node) => (node.id === updated.id ? updated : node)) })) })
-      }
+    mutationFn: () => saveComment(comment.id, { text: values.text }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(listKey, (data) => data && { ...data, pages: data.pages.map((page) => ({ ...page, data: page.data.map((node) => (node.id === updated.id ? updated : node)) })) })
 
       setMode(MODES.VIEW)
     }
   })
 
   const deleteComment = useMutation({
-    mutationFn: () => request(DELETE_COMMENT, { id: comment.id }),
+    mutationFn: () => removeComment(comment.id),
     onSuccess: () => {
-      queryClient.setQueryData(listKey, (data) => data && { ...data, pages: data.pages.map((page) => ({ ...page, nodes: page.nodes.filter(({ id }) => id !== comment.id) })) })
+      queryClient.setQueryData(listKey, (data) => data && { ...data, pages: data.pages.map((page) => ({ ...page, data: page.data.filter(({ id }) => id !== comment.id) })) })
       void queryClient.invalidateQueries({ queryKey: COMMENTS_QUERY_KEYS.count(post) })
     }
   })

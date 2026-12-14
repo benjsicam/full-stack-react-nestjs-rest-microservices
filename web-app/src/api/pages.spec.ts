@@ -1,17 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { allNodes, appendNode, nextCursor, prependNode, toPage, type Page } from './connections'
+import { allNodes, appendNode, nextCursor, prependNode, type Page } from './pages'
 
 const node = (id: string) => ({ id })
-const page = (ids: string[], hasNextPage = false): Page<{ id: string }> => ({ nodes: ids.map(node), pageInfo: { endCursor: `after-${ids.at(-1)}`, hasNextPage } })
+const page = (ids: string[], hasNextPage = false): Page<{ id: string }> => ({ data: ids.map(node), pageInfo: { endCursor: `after-${ids.at(-1)}`, hasNextPage } })
 const pages = (...list: Page<{ id: string }>[]) => ({ pages: list, pageParams: list.map(() => undefined) })
 
-describe('connections', () => {
-  it('turns a connection into a page', () => {
-    expect(toPage({ edges: [{ node: node('a') }], pageInfo: { endCursor: 'c', hasNextPage: true } })).toEqual({ nodes: [node('a')], pageInfo: { endCursor: 'c', hasNextPage: true } })
-    expect(toPage(null)).toEqual({ nodes: [], pageInfo: { endCursor: '', hasNextPage: false } })
-  })
-
+describe('pages', () => {
   it('gives the cursor of the next page while there is one', () => {
     expect(nextCursor(page(['a'], true))).toBe('after-a')
     expect(nextCursor(page(['a']))).toBeUndefined()

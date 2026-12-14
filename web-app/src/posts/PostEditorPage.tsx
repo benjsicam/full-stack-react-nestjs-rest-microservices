@@ -3,11 +3,10 @@ import { Navigate, useNavigate, useParams } from 'react-router'
 
 import { postPath } from '../app/routes.constants'
 import { useSession } from '../auth/session'
-import { request } from '../graphql/client'
 import { ErrorMessage, Loading } from '../ui/Feedback'
 import { useDocumentTitle } from '../ui/use-document-title'
 import { PostForm, type PostDraft } from './PostForm'
-import { CREATE_POST, UPDATE_POST } from './posts.operations'
+import { createPost as savePost, updatePost as savePostChanges } from './posts.api'
 import { POSTS_QUERY_KEYS, postQuery, type PostSummary } from './posts.queries'
 
 /** After a post is saved: it shows on its page at once, and every list loads again. */
@@ -15,9 +14,7 @@ const useShowSavedPost = () => {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
-  return (post: PostSummary | null | undefined) => {
-    if (!post) return
-
+  return (post: PostSummary) => {
     const { queryKey } = postQuery(post.id)
 
     queryClient.setQueryData(queryKey, post)
@@ -29,8 +26,8 @@ const useShowSavedPost = () => {
 export const NewPostPage = () => {
   const showSavedPost = useShowSavedPost()
   const createPost = useMutation({
-    mutationFn: (data: PostDraft) => request(CREATE_POST, { data }),
-    onSuccess: ({ createPost }) => showSavedPost(createPost.post)
+    mutationFn: (data: PostDraft) => savePost(data),
+    onSuccess: showSavedPost
   })
 
   useDocumentTitle('Write a post')
@@ -49,8 +46,8 @@ export const EditPostPage = () => {
   const post = useQuery(postQuery(id))
   const showSavedPost = useShowSavedPost()
   const updatePost = useMutation({
-    mutationFn: (data: PostDraft) => request(UPDATE_POST, { id, data }),
-    onSuccess: ({ updatePost }) => showSavedPost(updatePost.post)
+    mutationFn: (data: PostDraft) => savePostChanges(id, data),
+    onSuccess: showSavedPost
   })
 
   useDocumentTitle(post.data ? `Edit “${post.data.title}”` : 'Edit post')

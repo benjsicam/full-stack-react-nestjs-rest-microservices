@@ -2,7 +2,7 @@ import type { FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 
 import { ROUTES } from '../app/routes.constants'
-import { ERROR_CODES, hasErrorCode } from '../graphql/errors'
+import { ERROR_CODES, hasErrorCode } from '../api/errors'
 import { Button } from '../ui/Button'
 import { ErrorMessage } from '../ui/Feedback'
 import { Field } from '../ui/Field'

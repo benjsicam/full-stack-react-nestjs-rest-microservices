@@ -1,28 +1,29 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { ERROR_CODES } from '../graphql/errors'
-import { openSubscriptions, publish } from '../testing/fake-subscriptions'
-import { comment, connection, post, viewer } from '../testing/fixtures'
-import { failure, mockGraphQL, ok } from '../testing/graphql'
+import { ERROR_CODES } from '../api/errors'
+import { EVENTS } from '../api/events'
+import { openStreams, publish } from '../testing/fake-events'
+import { comment, page, post, viewer } from '../testing/fixtures'
+import { created, failure, mockApi, noContent, ok } from '../testing/api'
 import { renderApp } from '../testing/render'
 
-const signedIn = { Me: () => ok({ me: viewer }) }
+const signedIn = { getProfile: () => ok(viewer) }
 const ownComment = comment('c2', { author: { id: viewer.id, name: viewer.name } })
 
 const onPost = (comments: ReturnType<typeof comment>[], count = comments.length) => ({
-  Post: () => ok({ post: post('p1', { author: { id: 'user-3', name: 'Ola Author' } }) }),
-  PostComments: () => ok({ comments: connection(comments) }),
-  CommentCount: () => ok({ commentCount: count })
+  getPost: () => ok(post('p1', { author: { id: 'user-3', name: 'Ola Author' } })),
+  getPostComments: () => ok(page(comments)),
+  getCommentCount: () => ok({ count })
 })
 
 const commentList = () => screen.getByRole('list')
 
 describe('comments', () => {
   it('lists a post’s comments and loads more', async () => {
-    const { callsOf } = mockGraphQL({
+    const { callsOf } = mockApi({
       ...onPost([], 2),
-      PostComments: ({ after }) => ok({ comments: after ? connection([comment('c2')]) : connection([comment('c1')], true, 'after-c1') })
+      getPostComments: ({ after }) => ok(after ? page([comment('c2')]) : page([comment('c1')], true, 'after-c1'))
     })
     const { user } = renderApp('/posts/p1')
 
@@ -30,21 +31,21 @@ describe('comments', () => {
     expect(await screen.findByText('Comment c1')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Show more comments' }))
     expect(await screen.findByText('Comment c2')).toBeInTheDocument()
-    expect(callsOf('PostComments')).toEqual([
-      { post: 'p1', first: 20 },
-      { post: 'p1', first: 20, after: 'after-c1' }
+    expect(callsOf('getPostComments')).toEqual([
+      { id: 'p1', first: 20, orderBy: [{ createdAt: 'asc' }], expand: 'author' },
+      { id: 'p1', first: 20, orderBy: [{ createdAt: 'asc' }], expand: 'author', after: 'after-c1' }
     ])
   })
 
   it('counts one comment', async () => {
-    mockGraphQL(onPost([comment('c1')]))
+    mockApi(onPost([comment('c1')]))
     renderApp('/posts/p1')
 
     expect(await screen.findByRole('heading', { name: '1 comment' })).toBeInTheDocument()
   })
 
   it('asks a signed-out reader to log in to comment, then brings them back', async () => {
-    mockGraphQL({ ...onPost([]), Login: () => ok({ login: { user: viewer } }) })
+    mockApi({ ...onPost([]), login: () => ok(viewer) })
     const { user, router } = renderApp('/posts/p1')
 
     const prompt = (await screen.findByText(/to join the discussion/)).closest('p') as HTMLElement
@@ -59,7 +60,7 @@ describe('comments', () => {
   })
 
   it('shows why the comments did not load', async () => {
-    mockGraphQL({ ...onPost([]), PostComments: () => failure(ERROR_CODES.BAD_USER_INPUT, 'Invalid cursor.') })
+    mockApi({ ...onPost([]), getPostComments: () => failure(ERROR_CODES.BAD_USER_INPUT, 'Invalid cursor.') })
     renderApp('/posts/p1')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid cursor.')
@@ -67,13 +68,13 @@ describe('comments', () => {
 
   it('adds a comment', async () => {
     let count = 0
-    const { callsOf } = mockGraphQL({
+    const { callsOf } = mockApi({
       ...signedIn,
       ...onPost([]),
-      CommentCount: () => ok({ commentCount: count }),
-      CreateComment: ({ data }) => {
+      getCommentCount: () => ok({ count }),
+      createComment: ({ body }) => {
         count = 1
-        return ok({ createComment: { comment: { ...ownComment, text: data.text } } })
+        return created({ ...ownComment, text: body.text })
       }
     })
     const { user } = renderApp('/posts/p1')
@@ -84,11 +85,11 @@ describe('comments', () => {
     expect(await within(await screen.findByRole('list')).findByText('Nice post')).toBeInTheDocument()
     expect(screen.getByLabelText('Add a comment')).toHaveValue('')
     expect(await screen.findByRole('heading', { name: '1 comment' })).toBeInTheDocument()
-    expect(callsOf('CreateComment')).toEqual([{ data: { post: 'p1', text: 'Nice post' } }])
+    expect(callsOf('createComment')).toEqual([{ expand: 'author', body: { postId: 'p1', text: 'Nice post' } }])
   })
 
   it('shows why a comment was not added', async () => {
-    mockGraphQL({ ...signedIn, ...onPost([]), CreateComment: () => failure(ERROR_CODES.NOT_FOUND, 'Record not found.') })
+    mockApi({ ...signedIn, ...onPost([]), createComment: () => failure(ERROR_CODES.NOT_FOUND, 'Record not found.') })
     const { user } = renderApp('/posts/p1')
 
     await user.type(await screen.findByLabelText('Add a comment'), 'Nice post')
@@ -98,14 +99,14 @@ describe('comments', () => {
   })
 
   it('adds the comments others post as they arrive, marked', async () => {
-    mockGraphQL({ ...signedIn, ...onPost([comment('c1')]) })
+    mockApi({ ...signedIn, ...onPost([comment('c1')]) })
     renderApp('/posts/p1')
 
     await screen.findByText('Comment c1')
-    expect(openSubscriptions('CommentAdded')).toEqual([{ post: 'p1' }])
+    expect(openStreams(EVENTS.COMMENT_ADDED)).toEqual(['/posts/p1/comments/events?expand=author'])
 
-    act(() => publish('CommentAdded', { commentAdded: comment('c3') }))
-    act(() => publish('CommentAdded', { commentAdded: ownComment }))
+    act(() => publish(EVENTS.COMMENT_ADDED, comment('c3')))
+    act(() => publish(EVENTS.COMMENT_ADDED, ownComment))
 
     expect((await screen.findByText('Comment c3')).closest('li')).toHaveClass('is-fresh')
     expect((await screen.findByText('Comment c2')).closest('li')).not.toHaveClass('is-fresh')
@@ -113,10 +114,10 @@ describe('comments', () => {
   })
 
   it('lets the author edit their comment', async () => {
-    const { callsOf } = mockGraphQL({
+    const { callsOf } = mockApi({
       ...signedIn,
       ...onPost([comment('c1'), ownComment]),
-      UpdateComment: ({ id, data }) => ok({ updateComment: { comment: { ...ownComment, id, text: data.text, updatedAt: '2026-12-02T00:00:00.000Z' } } })
+      updateComment: ({ id, body }) => ok({ ...ownComment, id, text: body.text, updatedAt: '2026-12-02T00:00:00.000Z' })
     })
     const { user } = renderApp('/posts/p1')
 
@@ -135,21 +136,11 @@ describe('comments', () => {
     expect(await screen.findByText('Better words')).toBeInTheDocument()
     expect(screen.getByText(/\(edited\)/)).toBeInTheDocument()
     expect(screen.getByText('Comment c1')).toBeInTheDocument()
-    expect(callsOf('UpdateComment')).toEqual([{ id: 'c2', data: { text: 'Better words' } }])
-  })
-
-  it('closes the editor even when the gateway returns no comment', async () => {
-    mockGraphQL({ ...signedIn, ...onPost([ownComment]), UpdateComment: () => ok({ updateComment: { comment: null } }) })
-    const { user } = renderApp('/posts/p1')
-
-    await user.click(await screen.findByRole('button', { name: 'Edit' }))
-    await user.click(screen.getByRole('button', { name: 'Save comment' }))
-
-    expect(await screen.findByText('Comment c2')).toBeInTheDocument()
+    expect(callsOf('updateComment')).toEqual([{ id: 'c2', expand: 'author', body: { text: 'Better words' } }])
   })
 
   it('lets the author delete their comment, after confirming', async () => {
-    const { callsOf } = mockGraphQL({ ...signedIn, ...onPost([comment('c1'), ownComment]), DeleteComment: () => ok({ deleteComment: { count: 1 } }) })
+    const { callsOf } = mockApi({ ...signedIn, ...onPost([comment('c1'), ownComment]), deleteComment: () => noContent() })
     const { user } = renderApp('/posts/p1')
 
     await user.click(await screen.findByRole('button', { name: 'Delete' }))
@@ -157,9 +148,8 @@ describe('comments', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }))
     await user.click(screen.getByRole('button', { name: 'Delete comment' }))
 
-    await screen.findByText('Comment c1')
-    await act(async () => undefined)
-    expect(screen.queryByText('Comment c2')).not.toBeInTheDocument()
-    expect(callsOf('DeleteComment')).toEqual([{ id: 'c2' }])
+    await waitFor(() => expect(screen.queryByText('Comment c2')).not.toBeInTheDocument())
+    expect(screen.getByText('Comment c1')).toBeInTheDocument()
+    expect(callsOf('deleteComment')).toEqual([{ id: 'c2' }])
   })
 })

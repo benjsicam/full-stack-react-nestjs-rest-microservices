@@ -2,7 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { ROUTES } from '../app/routes.constants'
-import { allNodes } from '../graphql/connections'
+import { allNodes } from '../api/pages'
 import { ErrorMessage, Loading } from '../ui/Feedback'
 import { LoadMore } from '../ui/LoadMore'
 import { useDocumentTitle } from '../ui/use-document-title'

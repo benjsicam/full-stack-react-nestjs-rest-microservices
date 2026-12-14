@@ -1,18 +1,18 @@
 import { screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { ERROR_CODES } from '../graphql/errors'
-import { viewer, connection } from '../testing/fixtures'
-import { failure, mockGraphQL, ok } from '../testing/graphql'
+import { ERROR_CODES } from '../api/errors'
+import { viewer, page } from '../testing/fixtures'
+import { accepted, created, failure, mockApi, noContent, ok } from '../testing/api'
 import { renderApp } from '../testing/render'
 
-const signedIn = { Me: () => ok({ me: viewer }) }
-const emptyFeed = { Feed: () => ok({ posts: connection([]) }) }
+const signedIn = { getProfile: () => ok(viewer) }
+const emptyFeed = { getPosts: () => ok(page([])) }
 
 describe('auth', () => {
   describe('login', () => {
     it('logs in and goes back to the page that asked for it', async () => {
-      const { callsOf } = mockGraphQL({ ...emptyFeed, Login: () => ok({ login: { user: viewer } }), MyPosts: () => ok({ myPosts: connection([]) }) })
+      const { callsOf } = mockApi({ ...emptyFeed, login: () => ok(viewer), getMyPosts: () => ok(page([])) })
       const { user, router } = renderApp('/my-posts')
 
       await screen.findByRole('heading', { name: 'Log in' })
@@ -22,12 +22,12 @@ describe('auth', () => {
 
       await screen.findByRole('heading', { name: 'Your posts' })
       expect(router.state.location.pathname).toBe('/my-posts')
-      expect(callsOf('Login')).toEqual([{ data: { email: 'jane@example.com', password: 'correct horse battery' } }])
+      expect(callsOf('login')).toEqual([{ body: { email: 'jane@example.com', password: 'correct horse battery' } }])
       expect(screen.getByRole('link', { name: viewer.name })).toBeInTheDocument()
     })
 
     it('goes back to the part of the page that asked for it', async () => {
-      mockGraphQL({ Login: () => ok({ login: { user: viewer } }), MyPosts: () => ok({ myPosts: connection([]) }) })
+      mockApi({ login: () => ok(viewer), getMyPosts: () => ok(page([])) })
       const { user, router } = renderApp('/my-posts?q=draft#latest')
 
       await user.type(await screen.findByLabelText('Email'), 'jane@example.com')
@@ -39,7 +39,7 @@ describe('auth', () => {
     })
 
     it('says when the credentials do not match', async () => {
-      mockGraphQL({ Login: () => failure(ERROR_CODES.BAD_USER_INPUT, 'Unable to login') })
+      mockApi({ login: () => failure(ERROR_CODES.BAD_USER_INPUT, 'Unable to login') })
       const { user } = renderApp('/login')
 
       await user.type(await screen.findByLabelText('Email'), 'jane@example.com')
@@ -50,7 +50,7 @@ describe('auth', () => {
     })
 
     it('shows other errors as they are', async () => {
-      mockGraphQL({ Login: () => failure(ERROR_CODES.TOO_MANY_REQUESTS, 'Too many attempts. Try again later.') })
+      mockApi({ login: () => failure(ERROR_CODES.TOO_MANY_REQUESTS, 'Too many attempts. Try again later.') })
       const { user } = renderApp('/login')
 
       await user.type(await screen.findByLabelText('Email'), 'jane@example.com')
@@ -61,7 +61,7 @@ describe('auth', () => {
     })
 
     it('sends a signed-in user home', async () => {
-      mockGraphQL({ ...signedIn, ...emptyFeed })
+      mockApi({ ...signedIn, ...emptyFeed })
       const { router } = renderApp('/login')
 
       await screen.findByRole('heading', { name: 'Latest posts' })
@@ -70,7 +70,7 @@ describe('auth', () => {
   })
 
   it('signs up, logs in and goes home', async () => {
-    const { callsOf } = mockGraphQL({ ...emptyFeed, Signup: () => ok({ signup: { user: { id: viewer.id } } }), Login: () => ok({ login: { user: viewer } }) })
+    const { callsOf } = mockApi({ ...emptyFeed, signup: () => created(viewer), login: () => ok(viewer) })
     const { user, router } = renderApp('/signup')
 
     await user.type(await screen.findByLabelText('Name'), 'Jane Writer')
@@ -81,30 +81,30 @@ describe('auth', () => {
 
     await screen.findByRole('link', { name: viewer.name })
     expect(router.state.location.pathname).toBe('/')
-    expect(callsOf('Signup')).toEqual([{ data: { name: 'Jane Writer', email: 'jane@example.com', password: 'correct horse battery', age: 30 } }])
-    expect(callsOf('Login')).toHaveLength(1)
+    expect(callsOf('signup')).toEqual([{ body: { name: 'Jane Writer', email: 'jane@example.com', password: 'correct horse battery', age: 30 } }])
+    expect(callsOf('login')).toHaveLength(1)
   })
 
   it('logs in with the credentials the account was created with, even if the form changed meanwhile', async () => {
     let answerSignup = () => {}
     const signedUp = new Promise<void>((resolve) => (answerSignup = resolve))
-    const { callsOf } = mockGraphQL({ ...emptyFeed, Signup: async () => (await signedUp, ok({ signup: { user: { id: viewer.id } } })), Login: () => ok({ login: { user: viewer } }) })
+    const { callsOf } = mockApi({ ...emptyFeed, signup: async () => (await signedUp, created(viewer)), login: () => ok(viewer) })
     const { user } = renderApp('/signup')
 
     await user.type(await screen.findByLabelText('Name'), 'Jane Writer')
     await user.type(screen.getByLabelText('Email'), 'jane@example.com')
     await user.type(screen.getByLabelText('Password'), 'correct horse battery')
     await user.click(screen.getByRole('button', { name: 'Create account' }))
-    await waitFor(() => expect(callsOf('Signup')).toHaveLength(1))
+    await waitFor(() => expect(callsOf('signup')).toHaveLength(1))
     await user.type(screen.getByLabelText('Email'), '.uk')
     answerSignup()
 
     await screen.findByRole('link', { name: viewer.name })
-    expect(callsOf('Login')).toEqual([{ data: { email: 'jane@example.com', password: 'correct horse battery' } }])
+    expect(callsOf('login')).toEqual([{ body: { email: 'jane@example.com', password: 'correct horse battery' } }])
   })
 
   it('sends a new user to log in when logging in after signing up fails', async () => {
-    mockGraphQL({ Signup: () => ok({ signup: { user: { id: viewer.id } } }), Login: () => failure(ERROR_CODES.TOO_MANY_REQUESTS, 'Too many attempts. Try again later.') })
+    mockApi({ signup: () => created(viewer), login: () => failure(ERROR_CODES.TOO_MANY_REQUESTS, 'Too many attempts. Try again later.') })
     const { user, router } = renderApp('/signup')
 
     await user.type(await screen.findByLabelText('Name'), 'Jane Writer')
@@ -117,7 +117,7 @@ describe('auth', () => {
   })
 
   it('signs up without an age, and shows why it could not', async () => {
-    const { callsOf } = mockGraphQL({ Signup: () => failure(ERROR_CODES.BAD_USER_INPUT, 'Email taken') })
+    const { callsOf } = mockApi({ signup: () => failure(ERROR_CODES.BAD_USER_INPUT, 'Email taken') })
     const { user } = renderApp('/signup')
 
     await user.type(await screen.findByLabelText('Name'), 'Jane Writer')
@@ -126,11 +126,11 @@ describe('auth', () => {
     await user.click(screen.getByRole('button', { name: 'Create account' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Email taken')
-    expect(callsOf('Signup')[0].data.age).toBeNull()
+    expect(callsOf('signup')[0].body.age).toBeNull()
   })
 
   it('sends a signed-in user away from signing up', async () => {
-    mockGraphQL({ ...signedIn, ...emptyFeed })
+    mockApi({ ...signedIn, ...emptyFeed })
     const { router } = renderApp('/signup')
 
     await screen.findByRole('heading', { name: 'Latest posts' })
@@ -138,17 +138,17 @@ describe('auth', () => {
   })
 
   it('logs out', async () => {
-    const { callsOf } = mockGraphQL({ ...signedIn, ...emptyFeed, Logout: () => ok({ logout: true }) })
+    const { callsOf } = mockApi({ ...signedIn, ...emptyFeed, logout: () => noContent() })
     const { user } = renderApp('/')
 
     await user.click(await screen.findByRole('button', { name: 'Log out' }))
 
     await screen.findByRole('link', { name: 'Log in' })
-    expect(callsOf('Logout')).toHaveLength(1)
+    expect(callsOf('logout')).toHaveLength(1)
   })
 
   it('logs out from a private page to the home page', async () => {
-    mockGraphQL({ ...signedIn, ...emptyFeed, Logout: () => ok({ logout: true }), MyPosts: () => ok({ myPosts: connection([]) }) })
+    mockApi({ ...signedIn, ...emptyFeed, logout: () => noContent(), getMyPosts: () => ok(page([])) })
     const { user, router } = renderApp('/my-posts')
 
     await screen.findByRole('heading', { name: 'Your posts' })
@@ -159,7 +159,7 @@ describe('auth', () => {
   })
 
   it('stays signed in when logging out fails', async () => {
-    mockGraphQL({ ...signedIn, ...emptyFeed, Logout: () => failure(ERROR_CODES.TOO_MANY_REQUESTS, 'Too many attempts. Try again later.') })
+    mockApi({ ...signedIn, ...emptyFeed, logout: () => failure(ERROR_CODES.TOO_MANY_REQUESTS, 'Too many attempts. Try again later.') })
     const { user } = renderApp('/')
 
     await user.click(await screen.findByRole('button', { name: 'Log out' }))
@@ -170,7 +170,7 @@ describe('auth', () => {
 
   it('does not ask to log in again when it cannot tell who is signed in', async () => {
     let reachable = false
-    mockGraphQL({ Me: () => (reachable ? ok({ me: viewer }) : failure(ERROR_CODES.BAD_REQUEST, 'Bad request')), MyPosts: () => ok({ myPosts: connection([]) }) })
+    mockApi({ getProfile: () => (reachable ? ok(viewer) : failure(ERROR_CODES.BAD_REQUEST, 'Bad request')), getMyPosts: () => ok(page([])) })
     const { user, router } = renderApp('/my-posts')
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
@@ -183,26 +183,26 @@ describe('auth', () => {
   })
 
   it('shows a signed-out user as such once their session ends', async () => {
-    mockGraphQL({ ...signedIn, MyPosts: () => failure(ERROR_CODES.UNAUTHENTICATED, 'Unauthorized') })
+    mockApi({ ...signedIn, getMyPosts: () => failure(ERROR_CODES.UNAUTHENTICATED, 'Unauthorized') })
     renderApp('/my-posts')
 
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
   })
 
   it('mails a password reset link', async () => {
-    const { callsOf } = mockGraphQL({ ForgotPassword: () => ok({ forgotPassword: true }) })
+    const { callsOf } = mockApi({ forgotPassword: () => accepted() })
     const { user } = renderApp('/forgot-password')
 
     await user.type(await screen.findByLabelText('Email'), 'jane@example.com')
     await user.click(screen.getByRole('button', { name: 'Send reset link' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent('If jane@example.com has an account, a reset link is on its way.')
-    expect(callsOf('ForgotPassword')).toEqual([{ data: { email: 'jane@example.com' } }])
+    expect(callsOf('forgotPassword')).toEqual([{ body: { email: 'jane@example.com' } }])
   })
 
   describe('reset password', () => {
     it('sets a new password with the token of the link', async () => {
-      const { callsOf } = mockGraphQL({ ResetPassword: () => ok({ resetPassword: true }) })
+      const { callsOf } = mockApi({ resetPassword: () => noContent() })
       const { user } = renderApp('/reset-password?token=reset-token')
 
       await user.type(await screen.findByLabelText('New password'), 'a whole new password')
@@ -210,11 +210,11 @@ describe('auth', () => {
       await user.click(screen.getByRole('button', { name: 'Set new password' }))
 
       expect(await screen.findByRole('status')).toHaveTextContent('Your password is changed.')
-      expect(callsOf('ResetPassword')).toEqual([{ data: { token: 'reset-token', newPassword: 'a whole new password', confirmPassword: 'a whole new password' } }])
+      expect(callsOf('resetPassword')).toEqual([{ body: { token: 'reset-token', newPassword: 'a whole new password', confirmPassword: 'a whole new password' } }])
     })
 
     it('says when the passwords differ', async () => {
-      mockGraphQL()
+      mockApi()
       const { user } = renderApp('/reset-password?token=reset-token')
 
       await user.type(await screen.findByLabelText('New password'), 'a whole new password')
@@ -225,7 +225,7 @@ describe('auth', () => {
     })
 
     it('shows why a link does not work', async () => {
-      mockGraphQL({ ResetPassword: () => failure(ERROR_CODES.BAD_USER_INPUT, 'This password reset link is invalid or has expired.') })
+      mockApi({ resetPassword: () => failure(ERROR_CODES.BAD_USER_INPUT, 'This password reset link is invalid or has expired.') })
       const { user } = renderApp('/reset-password?token=used-token')
 
       await user.type(await screen.findByLabelText('New password'), 'a whole new password')
@@ -236,7 +236,7 @@ describe('auth', () => {
     })
 
     it('asks for a new link when the token is missing', async () => {
-      mockGraphQL()
+      mockApi()
       renderApp('/reset-password')
 
       expect(await screen.findByRole('alert')).toHaveTextContent('This link has no reset token.')

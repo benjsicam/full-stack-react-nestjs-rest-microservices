@@ -1,24 +1,20 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
-import { GRAPHQL_PATH } from './src/graphql/graphql.constants.ts'
+import { API_PATH } from './src/api/api.constants.ts'
 
-/** The gateway the dev server forwards GraphQL requests and subscriptions to. */
+/** The gateway the dev server forwards API requests and event streams to, with the /api prefix taken off. */
 const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://localhost:3000'
-const GATEWAY_ENDPOINT = '/'
 
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
     proxy: {
-      [GRAPHQL_PATH]: {
+      [API_PATH]: {
         target: GATEWAY_URL,
-        ws: true,
-        // The Host header stays the dev server's, which is the page's origin: the gateway accepts a subscription's
-        // WebSocket only from a page on its own host (or CORS_ORIGINS)
         changeOrigin: false,
-        rewrite: (path) => GATEWAY_ENDPOINT + path.slice(GRAPHQL_PATH.length)
+        rewrite: (path) => path.slice(API_PATH.length) || '/'
       }
     }
   },
@@ -30,7 +26,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/main.tsx', 'src/graphql/generated/**', 'src/testing/**', 'src/**/*.spec.{ts,tsx}'],
+      exclude: ['src/main.tsx', 'src/api/generated/**', 'src/testing/**', 'src/**/*.spec.{ts,tsx}'],
       reporter: ['text', 'text-summary', 'lcov'],
       reportsDirectory: 'coverage',
       thresholds: {

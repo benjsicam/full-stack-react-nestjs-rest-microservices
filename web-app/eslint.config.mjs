@@ -7,7 +7,7 @@ import prettierRecommended from 'eslint-plugin-prettier/recommended'
 import globals from 'globals'
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'src/graphql/generated/**', 'eslint.config.mjs'] },
+  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'src/api/generated/**', 'eslint.config.mjs'] },
   eslint.configs.recommended,
   tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,
@@ -47,7 +47,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ['vite.config.ts', 'codegen.ts'],
+    files: ['vite.config.ts'],
     languageOptions: { globals: globals.node }
   }
 )

@@ -1,21 +1,25 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { ERROR_CODES } from '../graphql/errors'
-import { publish } from '../testing/fake-subscriptions'
-import { connection, otherUser, post, viewer } from '../testing/fixtures'
-import { failure, mockGraphQL, ok } from '../testing/graphql'
+import { ERROR_CODES } from '../api/errors'
+import { EVENTS } from '../api/events'
+import { publish } from '../testing/fake-events'
+import { page, otherUser, post, viewer } from '../testing/fixtures'
+import { created, failure, mockApi, noContent, ok } from '../testing/api'
 import { renderApp } from '../testing/render'
 import { EXCERPT_LENGTH, excerpt } from './excerpt'
 
-const signedIn = { Me: () => ok({ me: viewer }) }
-const noComments = { PostComments: () => ok({ comments: connection([]) }), CommentCount: () => ok({ commentCount: 0 }) }
+/** The query of a page of the feed */
+const feedPage = { first: 10, where: { published: { equals: true } }, orderBy: [{ createdAt: 'desc' }], expand: 'author' }
+
+const signedIn = { getProfile: () => ok(viewer) }
+const noComments = { getPostComments: () => ok(page([])), getCommentCount: () => ok({ count: 0 }) }
 
 describe('posts', () => {
   describe('feed', () => {
     it('lists the published posts, and loads older ones', async () => {
-      const { callsOf } = mockGraphQL({
-        Feed: ({ after }) => (after ? ok({ posts: connection([post('p3')]) }) : ok({ posts: connection([post('p1'), post('p2', { author: otherUser })], true, 'after-p2') }))
+      const { callsOf } = mockApi({
+        getPosts: ({ after }) => (after ? ok(page([post('p3')])) : ok(page([post('p1'), post('p2', { author: otherUser })], true, 'after-p2')))
       })
       const { user } = renderApp('/')
 
@@ -26,24 +30,21 @@ describe('posts', () => {
 
       expect(await screen.findByRole('link', { name: 'Post p3' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Show older posts' })).not.toBeInTheDocument()
-      expect(callsOf('Feed')).toEqual([
-        { first: 10, q: null },
-        { first: 10, after: 'after-p2', q: null }
-      ])
+      expect(callsOf('getPosts')).toEqual([feedPage, { ...feedPage, after: 'after-p2' }])
     })
 
     it('searches post titles', async () => {
-      const { callsOf } = mockGraphQL({ Feed: ({ q }) => ok({ posts: connection(q ? [] : [post('p1')]) }) })
+      const { callsOf } = mockApi({ getPosts: ({ q }) => ok(page(q ? [] : [post('p1')])) })
       const { user, router } = renderApp('/')
 
       await screen.findByRole('link', { name: 'Post p1' })
-      await user.type(screen.getByRole('searchbox', { name: 'Search post titles' }), '  graphql ')
+      await user.type(screen.getByRole('searchbox', { name: 'Search post titles' }), '  openapi ')
       await user.click(screen.getByRole('button', { name: 'Search' }))
 
-      expect(await screen.findByText('No post title mentions “graphql”.')).toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Posts about “graphql”' })).toBeInTheDocument()
-      expect(router.state.location.search).toBe('?q=graphql')
-      expect(callsOf('Feed').at(-1)).toEqual({ first: 10, q: 'graphql' })
+      expect(await screen.findByText('No post title mentions “openapi”.')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Posts about “openapi”' })).toBeInTheDocument()
+      expect(router.state.location.search).toBe('?q=openapi')
+      expect(callsOf('getPosts').at(-1)).toEqual({ ...feedPage, q: 'openapi' })
 
       await user.clear(screen.getByRole('searchbox', { name: 'Search post titles' }))
       await user.click(screen.getByRole('button', { name: 'Search' }))
@@ -53,34 +54,34 @@ describe('posts', () => {
     })
 
     it('invites the first post', async () => {
-      mockGraphQL({ Feed: () => ok({ posts: connection([]) }) })
+      mockApi({ getPosts: () => ok(page([])) })
       renderApp('/')
 
       expect(await screen.findByRole('link', { name: 'Sign up to write the first post' })).toBeInTheDocument()
     })
 
     it('invites a signed-in user to write the first post', async () => {
-      mockGraphQL({ ...signedIn, Feed: () => ok({ posts: connection([]) }) })
+      mockApi({ ...signedIn, getPosts: () => ok(page([])) })
       renderApp('/')
 
       expect(await screen.findByRole('link', { name: 'Write the first post' })).toHaveAttribute('href', '/posts/new')
     })
 
     it('shows why the posts did not load', async () => {
-      mockGraphQL({ Feed: () => failure(ERROR_CODES.BAD_USER_INPUT, 'first and last must be between 1 and 100.') })
+      mockApi({ getPosts: () => failure(ERROR_CODES.BAD_USER_INPUT, 'first and last must be between 1 and 100.') })
       renderApp('/')
 
       expect(await screen.findByRole('alert')).toHaveTextContent('first and last must be between 1 and 100.')
     })
 
     it('adds new published posts as they arrive, marked', async () => {
-      mockGraphQL({ Feed: () => ok({ posts: connection([post('p1')]) }) })
+      mockApi({ getPosts: () => ok(page([post('p1')])) })
       renderApp('/')
 
       await screen.findByRole('link', { name: 'Post p1' })
-      act(() => publish('PostAdded', { postAdded: post('draft', { published: false }) }))
-      act(() => publish('PostAdded', { postAdded: post('p2') }))
-      act(() => publish('PostAdded', { postAdded: post('p2') }))
+      act(() => publish(EVENTS.POST_ADDED, post('draft', { published: false })))
+      act(() => publish(EVENTS.POST_ADDED, post('p2')))
+      act(() => publish(EVENTS.POST_ADDED, post('p2')))
 
       const items = screen.getAllByRole('listitem')
 
@@ -99,7 +100,7 @@ describe('posts', () => {
 
   describe('post page', () => {
     it('shows a post', async () => {
-      mockGraphQL({ ...noComments, Post: () => ok({ post: post('p1', { author: otherUser, body: 'One.\n\nTwo.', updatedAt: '2026-12-02T09:30:00.000Z', published: false }) }) })
+      mockApi({ ...noComments, getPost: () => ok(post('p1', { author: otherUser, body: 'One.\n\nTwo.', updatedAt: '2026-12-02T09:30:00.000Z', published: false })) })
       renderApp('/posts/p1')
 
       expect(await screen.findByRole('heading', { level: 1, name: 'Post p1' })).toBeInTheDocument()
@@ -112,26 +113,26 @@ describe('posts', () => {
     })
 
     it('says when the post does not exist', async () => {
-      mockGraphQL({ ...noComments, Post: () => failure(ERROR_CODES.NOT_FOUND, 'Record not found.') })
+      mockApi({ ...noComments, getPost: () => failure(ERROR_CODES.NOT_FOUND, 'Record not found.') })
       renderApp('/posts/gone')
 
       expect(await screen.findByRole('heading', { name: 'Post not found' })).toBeInTheDocument()
     })
 
     it('shows other errors', async () => {
-      mockGraphQL({ ...noComments, Post: () => failure(ERROR_CODES.BAD_USER_INPUT, 'Invalid id.') })
+      mockApi({ ...noComments, getPost: () => failure(ERROR_CODES.BAD_USER_INPUT, 'Invalid id.') })
       renderApp('/posts/bad')
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Invalid id.')
     })
 
     it('lets the author delete it, after confirming', async () => {
-      const { callsOf } = mockGraphQL({
+      const { callsOf } = mockApi({
         ...signedIn,
         ...noComments,
-        Post: () => ok({ post: post('p1') }),
-        DeletePost: () => ok({ deletePost: { count: 1 } }),
-        MyPosts: () => ok({ myPosts: connection([]) })
+        getPost: () => ok(post('p1')),
+        deletePost: () => noContent(),
+        getMyPosts: () => ok(page([]))
       })
       const { user, router } = renderApp('/posts/p1')
 
@@ -142,13 +143,13 @@ describe('posts', () => {
 
       await screen.findByRole('heading', { name: 'Your posts' })
       expect(router.state.location.pathname).toBe('/my-posts')
-      expect(callsOf('DeletePost')).toEqual([{ id: 'p1' }])
+      expect(callsOf('deletePost')).toEqual([{ id: 'p1' }])
     })
   })
 
   describe('editor', () => {
     it('publishes a new post and shows it', async () => {
-      const { callsOf } = mockGraphQL({ ...signedIn, ...noComments, CreatePost: ({ data }) => ok({ createPost: { post: post('p9', data) } }) })
+      const { callsOf } = mockApi({ ...signedIn, ...noComments, createPost: ({ body }) => created(post('p9', body)) })
       const { user, router } = renderApp('/posts/new')
 
       await user.type(await screen.findByLabelText('Title'), 'Hello')
@@ -157,12 +158,12 @@ describe('posts', () => {
 
       expect(await screen.findByRole('heading', { level: 1, name: 'Hello' })).toBeInTheDocument()
       expect(router.state.location.pathname).toBe('/posts/p9')
-      expect(callsOf('CreatePost')).toEqual([{ data: { title: 'Hello', body: 'World', published: true } }])
-      expect(callsOf('Post')).toEqual([])
+      expect(callsOf('createPost')).toEqual([{ expand: 'author', body: { title: 'Hello', body: 'World', published: true } }])
+      expect(callsOf('getPost')).toEqual([])
     })
 
     it('saves a new post as a draft', async () => {
-      const { callsOf } = mockGraphQL({ ...signedIn, ...noComments, CreatePost: ({ data }) => ok({ createPost: { post: post('p9', data) } }) })
+      const { callsOf } = mockApi({ ...signedIn, ...noComments, createPost: ({ body }) => created(post('p9', body)) })
       const { user } = renderApp('/posts/new')
 
       await user.type(await screen.findByLabelText('Title'), 'Hello')
@@ -170,23 +171,23 @@ describe('posts', () => {
       await user.click(screen.getByRole('button', { name: 'Save as draft' }))
 
       await screen.findByText('Draft')
-      expect(callsOf('CreatePost')[0].data.published).toBe(false)
+      expect(callsOf('createPost')[0].body.published).toBe(false)
     })
 
     it('shows why a post was not saved', async () => {
-      mockGraphQL({ ...signedIn, CreatePost: () => ok({ createPost: { post: null } }) })
+      mockApi({ ...signedIn, createPost: () => failure(ERROR_CODES.BAD_USER_INPUT, 'title should not be empty') })
       const { user, router } = renderApp('/posts/new')
 
       await user.type(await screen.findByLabelText('Title'), 'Hello')
       await user.type(screen.getByLabelText('Text'), 'World')
       await user.click(screen.getByRole('button', { name: 'Publish' }))
 
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled())
+      expect(await screen.findByRole('alert')).toHaveTextContent('title should not be empty')
       expect(router.state.location.pathname).toBe('/posts/new')
     })
 
     it('edits a post of the signed-in user', async () => {
-      const { callsOf } = mockGraphQL({ ...signedIn, ...noComments, Post: () => ok({ post: post('p1') }), UpdatePost: ({ id, data }) => ok({ updatePost: { post: post(id, data) } }) })
+      const { callsOf } = mockApi({ ...signedIn, ...noComments, getPost: () => ok(post('p1')), updatePost: ({ id, body }) => ok(post(id, body)) })
       const { user } = renderApp('/posts/p1')
 
       await user.click(await screen.findByRole('link', { name: 'Edit' }))
@@ -198,11 +199,11 @@ describe('posts', () => {
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
 
       expect(await screen.findByRole('heading', { level: 1, name: 'Renamed' })).toBeInTheDocument()
-      expect(callsOf('UpdatePost')).toEqual([{ id: 'p1', data: { title: 'Renamed', body: 'The body of post p1.', published: true } }])
+      expect(callsOf('updatePost')).toEqual([{ id: 'p1', expand: 'author', body: { title: 'Renamed', body: 'The body of post p1.', published: true } }])
     })
 
     it('offers to publish a draft, or unpublish a published post', async () => {
-      mockGraphQL({ ...signedIn, Post: ({ id }) => ok({ post: post(id, { published: id === 'p1' }) }) })
+      mockApi({ ...signedIn, getPost: ({ id }) => ok(post(id, { published: id === 'p1' })) })
       renderApp('/posts/p2/edit')
 
       expect(await screen.findByRole('button', { name: 'Publish' })).toBeInTheDocument()
@@ -210,7 +211,7 @@ describe('posts', () => {
     })
 
     it('shows the edit page of a published post with its options', async () => {
-      mockGraphQL({ ...signedIn, Post: () => ok({ post: post('p1') }) })
+      mockApi({ ...signedIn, getPost: () => ok(post('p1')) })
       renderApp('/posts/p1/edit')
 
       expect(await screen.findByRole('button', { name: 'Unpublish and save as draft' })).toBeInTheDocument()
@@ -218,7 +219,7 @@ describe('posts', () => {
     })
 
     it('sends anyone else back to the post', async () => {
-      mockGraphQL({ ...signedIn, ...noComments, Post: () => ok({ post: post('p1', { author: otherUser }) }) })
+      mockApi({ ...signedIn, ...noComments, getPost: () => ok(post('p1', { author: otherUser })) })
       const { router } = renderApp('/posts/p1/edit')
 
       await screen.findByRole('heading', { level: 1, name: 'Post p1' })
@@ -226,7 +227,7 @@ describe('posts', () => {
     })
 
     it('shows why the post could not be loaded for editing', async () => {
-      mockGraphQL({ ...signedIn, Post: () => failure(ERROR_CODES.NOT_FOUND, 'Record not found.') })
+      mockApi({ ...signedIn, getPost: () => failure(ERROR_CODES.NOT_FOUND, 'Record not found.') })
       renderApp('/posts/gone/edit')
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Record not found.')
@@ -235,7 +236,7 @@ describe('posts', () => {
 
   describe('my posts', () => {
     it('lists the signed-in user’s posts, drafts included', async () => {
-      mockGraphQL({ ...signedIn, MyPosts: ({ after }) => ok({ myPosts: after ? connection([post('p2')]) : connection([post('p1', { published: false })], true) }) })
+      mockApi({ ...signedIn, getMyPosts: ({ after }) => ok(after ? page([post('p2')]) : page([post('p1', { published: false })], true)) })
       const { user } = renderApp('/my-posts')
 
       expect(await screen.findByRole('link', { name: 'Post p1' })).toBeInTheDocument()
@@ -247,14 +248,14 @@ describe('posts', () => {
     })
 
     it('says when there are none', async () => {
-      mockGraphQL({ ...signedIn, MyPosts: () => ok({ myPosts: null }) })
+      mockApi({ ...signedIn, getMyPosts: () => ok(page([])) })
       renderApp('/my-posts')
 
       expect(await screen.findByText(/You haven't written anything yet/)).toBeInTheDocument()
     })
 
     it('shows why they did not load', async () => {
-      mockGraphQL({ ...signedIn, MyPosts: () => failure(ERROR_CODES.FORBIDDEN, 'Forbidden') })
+      mockApi({ ...signedIn, getMyPosts: () => failure(ERROR_CODES.FORBIDDEN, 'Forbidden') })
       renderApp('/my-posts')
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Forbidden')

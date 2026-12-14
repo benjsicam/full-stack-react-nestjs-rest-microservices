@@ -3,21 +3,20 @@ import { useMutation } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 
 import { ROUTES, SEARCH_PARAMS } from '../app/routes.constants'
-import { request } from '../graphql/client'
 import { Button } from '../ui/Button'
 import { ErrorMessage, SuccessMessage } from '../ui/Feedback'
 import { Field } from '../ui/Field'
 import { FormPage } from '../ui/FormPage'
 import { useForm } from '../ui/use-form'
 import { PASSWORD_MIN_LENGTH } from './auth.constants'
-import { RESET_PASSWORD } from './auth.operations'
+import { resetPassword as setNewPassword } from './auth.api'
 
 /** Where the password reset link in the mail leads, with its token in the query. */
 export const ResetPasswordPage = () => {
   const [searchParams] = useSearchParams()
   const token = searchParams.get(SEARCH_PARAMS.RESET_TOKEN) ?? ''
   const { values, field } = useForm({ newPassword: '', confirmPassword: '' })
-  const resetPassword = useMutation({ mutationFn: () => request(RESET_PASSWORD, { data: { token, ...values } }) })
+  const resetPassword = useMutation({ mutationFn: () => setNewPassword({ token, ...values }) })
   const mismatch = values.confirmPassword !== '' && values.newPassword !== values.confirmPassword
 
   const submit = (event: FormEvent) => {

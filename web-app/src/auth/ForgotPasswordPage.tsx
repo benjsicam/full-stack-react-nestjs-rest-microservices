@@ -3,17 +3,16 @@ import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { ROUTES } from '../app/routes.constants'
-import { request } from '../graphql/client'
 import { Button } from '../ui/Button'
 import { ErrorMessage, SuccessMessage } from '../ui/Feedback'
 import { Field } from '../ui/Field'
 import { FormPage } from '../ui/FormPage'
 import { useForm } from '../ui/use-form'
-import { FORGOT_PASSWORD } from './auth.operations'
+import { forgotPassword as requestPasswordReset } from './auth.api'
 
 export const ForgotPasswordPage = () => {
   const { values, field } = useForm({ email: '' })
-  const forgotPassword = useMutation({ mutationFn: () => request(FORGOT_PASSWORD, { data: values }) })
+  const forgotPassword = useMutation({ mutationFn: () => requestPasswordReset(values) })
 
   const submit = (event: FormEvent) => {
     event.preventDefault()

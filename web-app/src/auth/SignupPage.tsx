@@ -3,14 +3,13 @@ import { useMutation } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate } from 'react-router'
 
 import { ROUTES } from '../app/routes.constants'
-import { request } from '../graphql/client'
 import { Button } from '../ui/Button'
 import { ErrorMessage } from '../ui/Feedback'
 import { Field } from '../ui/Field'
 import { FormPage } from '../ui/FormPage'
 import { useForm } from '../ui/use-form'
 import { PASSWORD_MIN_LENGTH } from './auth.constants'
-import { SIGNUP } from './auth.operations'
+import { signup as createAccount } from './auth.api'
 import type { LoginLocationState } from './LoginPage'
 import { useLogin, useSession } from './session'
 
@@ -23,7 +22,7 @@ export const SignupPage = () => {
   // Signing up creates the account; logging in with the same credentials starts the session. Should that fail, the
   // account still exists, so the user goes on to log in rather than sign up again (their email would be taken).
   const signup = useMutation({
-    mutationFn: ({ name, email, password, age }: typeof values) => request(SIGNUP, { data: { name, email, password, age: age ? Number(age) : null } }),
+    mutationFn: ({ name, email, password, age }: typeof values) => createAccount({ name, email, password, age: age ? Number(age) : null }),
     // The credentials the account was created with, whatever the form holds by now
     onSuccess: (_data, { email, password }) =>
       login.mutate(

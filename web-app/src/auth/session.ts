@@ -2,12 +2,11 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useNavigate } from 'react-router'
 
 import { ROUTES } from '../app/routes.constants'
-import { request } from '../graphql/client'
-import { isUnauthenticated } from '../graphql/errors'
-import type { ViewerFieldsFragment } from '../graphql/generated/graphql'
-import { LOGIN, LOGOUT, ME } from './auth.operations'
+import { isUnauthenticated } from '../api/errors'
+import type { Viewer } from '../api/schema'
+import { fetchViewer as fetchMe, login, logout } from './auth.api'
 
-export type Viewer = ViewerFieldsFragment
+export type { Viewer }
 
 /** The cache entry of the signed-in user: null when no one is. */
 export const SESSION_QUERY_KEY = ['session'] as const
@@ -21,7 +20,7 @@ const SESSION_STALE_TIME_MS = 5 * 60_000
 
 const fetchViewer = async (): Promise<Viewer | null> => {
   try {
-    return (await request(ME)).me
+    return await fetchMe()
   } catch (error) {
     if (isUnauthenticated(error)) return null
 
@@ -67,10 +66,10 @@ export const useLogin = () => {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: { email: string; password: string }) => request(LOGIN, { data }),
-    onSuccess: ({ login }) => {
+    mutationFn: login,
+    onSuccess: (viewer) => {
       forgetOtherQueries(queryClient)
-      queryClient.setQueryData(SESSION_QUERY_KEY, login.user ?? null)
+      queryClient.setQueryData(SESSION_QUERY_KEY, viewer)
     }
   })
 }
@@ -84,7 +83,7 @@ export const useLogout = () => {
   const navigate = useNavigate()
 
   return useMutation({
-    mutationFn: () => request(LOGOUT),
+    mutationFn: logout,
     onSuccess: async () => {
       // Committed at once (flushSync): the session must not end while the private page is still on screen
       await navigate(ROUTES.HOME, { flushSync: true })

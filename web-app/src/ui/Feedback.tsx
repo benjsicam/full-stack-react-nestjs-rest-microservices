@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { errorMessage } from '../graphql/errors'
+import { errorMessage } from '../api/errors'
 
 /** The message of a failed request, announced to screen readers as it appears. */
 export const ErrorMessage = ({ error }: { error: unknown }) =>

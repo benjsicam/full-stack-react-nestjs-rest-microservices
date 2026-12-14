@@ -5,14 +5,13 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { editPostPath, ROUTES, userPath } from '../app/routes.constants'
 import { useSession } from '../auth/session'
 import { CommentsSection } from '../comments/CommentsSection'
-import { request } from '../graphql/client'
-import { ERROR_CODES, hasErrorCode } from '../graphql/errors'
+import { ERROR_CODES, hasErrorCode } from '../api/errors'
 import { Button } from '../ui/Button'
 import { BUTTON_VARIANTS } from '../ui/button.constants'
 import { DateTime } from '../ui/DateTime'
 import { ErrorMessage, Loading } from '../ui/Feedback'
 import { useDocumentTitle } from '../ui/use-document-title'
-import { DELETE_POST } from './posts.operations'
+import { deletePost as removePost } from './posts.api'
 import { POSTS_QUERY_KEYS, postQuery } from './posts.queries'
 
 /** Deletes a post, after a second press that confirms it. */
@@ -21,7 +20,7 @@ const DeletePost = ({ id }: { id: string }) => {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const deletePost = useMutation({
-    mutationFn: () => request(DELETE_POST, { id }),
+    mutationFn: () => removePost(id),
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: postQuery(id).queryKey })
       void queryClient.invalidateQueries({ queryKey: POSTS_QUERY_KEYS.all })

@@ -1,26 +1,25 @@
-import { infiniteQueryOptions } from '@tanstack/react-query'
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 
-import { request } from '../graphql/client'
-import { nextCursor, toPage, type Page } from '../graphql/connections'
-import type { UserProfileQuery } from '../graphql/generated/graphql'
-import { POSTS_PAGE_SIZE, type PostSummary } from '../posts/posts.queries'
-import { USER_PROFILE } from './users.operations'
-
-type UserProfile = Omit<UserProfileQuery['user'], 'posts'>
+import { nextCursor } from '../api/pages'
+import { fetchUserPosts } from '../posts/posts.api'
+import { fetchUser } from './users.api'
 
 export const USERS_QUERY_KEYS = {
-  profile: (id: string) => ['users', id] as const
+  profile: (id: string) => ['users', id] as const,
+  posts: (id: string) => [...USERS_QUERY_KEYS.profile(id), 'posts'] as const
 }
 
-/** The user comes with each page of their posts: the first page's is the one shown. */
-export const userProfileQuery = (id: string) =>
-  infiniteQueryOptions({
+export const userQuery = (id: string) =>
+  queryOptions({
     queryKey: USERS_QUERY_KEYS.profile(id),
-    queryFn: async ({ pageParam }): Promise<Page<PostSummary> & { user: UserProfile }> => {
-      const { user } = await request(USER_PROFILE, { id, first: POSTS_PAGE_SIZE, after: pageParam })
+    queryFn: () => fetchUser(id)
+  })
 
-      return { user, ...toPage(user.posts) }
-    },
+/** A user's published posts, newest first. */
+export const userPostsQuery = (id: string) =>
+  infiniteQueryOptions({
+    queryKey: USERS_QUERY_KEYS.posts(id),
+    queryFn: ({ pageParam }) => fetchUserPosts(id, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: nextCursor
   })

@@ -4,16 +4,15 @@ import { useNavigate } from 'react-router'
 
 import { ROUTES } from '../app/routes.constants'
 import { PASSWORD_MIN_LENGTH } from '../auth/auth.constants'
-import { LOGOUT } from '../auth/auth.operations'
+import { logout } from '../auth/auth.api'
 import { endSession, useSession, useSetViewer, type Viewer } from '../auth/session'
-import { request } from '../graphql/client'
 import { Button } from '../ui/Button'
 import { BUTTON_VARIANTS } from '../ui/button.constants'
 import { ErrorMessage, SuccessMessage } from '../ui/Feedback'
 import { Field } from '../ui/Field'
 import { useDocumentTitle } from '../ui/use-document-title'
 import { useForm } from '../ui/use-form'
-import { DELETE_ACCOUNT, UPDATE_EMAIL, UPDATE_PASSWORD, UPDATE_PROFILE } from './account.operations'
+import * as account from './account.api'
 
 const AccountSection = ({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) => {
   const headingId = useId()
@@ -33,8 +32,8 @@ const ProfileForm = ({ viewer }: { viewer: Viewer }) => {
   const setViewer = useSetViewer()
   const { values, field } = useForm({ name: viewer.name, age: viewer.age?.toString() ?? '' })
   const updateProfile = useMutation({
-    mutationFn: () => request(UPDATE_PROFILE, { data: { name: values.name, age: values.age ? Number(values.age) : null } }),
-    onSuccess: ({ updateProfile }) => updateProfile.user && setViewer(updateProfile.user)
+    mutationFn: () => account.updateProfile({ name: values.name, age: values.age ? Number(values.age) : null }),
+    onSuccess: (viewer) => setViewer(viewer)
   })
 
   const submit = (event: FormEvent) => {
@@ -59,9 +58,9 @@ const EmailForm = ({ viewer }: { viewer: Viewer }) => {
   const setViewer = useSetViewer()
   const { values, field, setValues } = useForm({ email: viewer.email, currentPassword: '' })
   const updateEmail = useMutation({
-    mutationFn: () => request(UPDATE_EMAIL, { data: values }),
-    onSuccess: ({ updateEmail }) => {
-      if (updateEmail.user) setViewer(updateEmail.user)
+    mutationFn: () => account.updateEmail(values),
+    onSuccess: (viewer) => {
+      setViewer(viewer)
       setValues((current) => ({ ...current, currentPassword: '' }))
     }
   })
@@ -88,7 +87,7 @@ const PasswordForm = () => {
   const { values, field, reset } = useForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
   const mismatch = values.confirmPassword !== '' && values.newPassword !== values.confirmPassword
   const updatePassword = useMutation({
-    mutationFn: () => request(UPDATE_PASSWORD, { data: values }),
+    mutationFn: () => account.updatePassword(values),
     onSuccess: () => reset()
   })
 
@@ -125,10 +124,10 @@ const DeleteAccount = () => {
   const navigate = useNavigate()
   const deleteAccount = useMutation({
     mutationFn: async () => {
-      await request(DELETE_ACCOUNT)
+      await account.deleteAccount()
       // The account is gone, but its cookies are still in the browser. Should clearing them fail, they are no use to
       // anyone: the gateway refuses the tokens of an account that no longer exists.
-      await request(LOGOUT).catch(() => undefined)
+      await logout().catch(() => undefined)
     },
     // Home first, so that leaving this private page does not send the user to log in
     onSuccess: async () => {

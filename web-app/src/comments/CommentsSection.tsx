@@ -5,9 +5,9 @@ import { Link, useLocation } from 'react-router'
 import { ROUTES } from '../app/routes.constants'
 import type { FromLocationState } from '../auth/RequireAuth'
 import { useSession } from '../auth/session'
-import { request } from '../graphql/client'
-import { allNodes, appendNode } from '../graphql/connections'
-import { useSubscription } from '../graphql/use-subscription'
+import { EVENTS } from '../api/events'
+import { allNodes, appendNode } from '../api/pages'
+import { useEventStream } from '../api/use-event-stream'
 import { Button } from '../ui/Button'
 import { ErrorMessage, Loading } from '../ui/Feedback'
 import { TextAreaField } from '../ui/Field'
@@ -15,7 +15,7 @@ import { LoadMore } from '../ui/LoadMore'
 import { useForm } from '../ui/use-form'
 import { useFreshIds } from '../ui/use-fresh-ids'
 import { CommentEntry } from './CommentEntry'
-import { COMMENT_ADDED, CREATE_COMMENT } from './comments.operations'
+import { commentEventsPath, createComment as postComment } from './comments.api'
 import { COMMENTS_QUERY_KEYS, commentCountQuery, postCommentsQuery, type CommentItem } from './comments.queries'
 
 /** Adds a comment to the post's list (unless it has it already) and counts the comments again. */
@@ -32,9 +32,9 @@ const CommentForm = ({ post }: { post: string }) => {
   const { values, field, reset } = useForm({ text: '' })
   const addComment = useAddComment(post)
   const createComment = useMutation({
-    mutationFn: () => request(CREATE_COMMENT, { data: { post, text: values.text } }),
-    onSuccess: ({ createComment }) => {
-      if (createComment.comment) addComment(createComment.comment)
+    mutationFn: () => postComment({ postId: post, text: values.text }),
+    onSuccess: (comment) => {
+      addComment(comment)
       reset()
     }
   })
@@ -67,10 +67,10 @@ export const CommentsSection = ({ postId }: { postId: string }) => {
   const addComment = useAddComment(postId)
   const [freshIds, markFresh] = useFreshIds()
 
-  useSubscription(COMMENT_ADDED, { post: postId }, ({ commentAdded }) => {
+  useEventStream<CommentItem>(commentEventsPath(postId), EVENTS.COMMENT_ADDED, (comment) => {
     // The viewer's own comment is already on the list (see CommentForm)
-    if (commentAdded.author.id !== viewer?.id) markFresh(commentAdded.id)
-    addComment(commentAdded)
+    if (comment.authorId !== viewer?.id) markFresh(comment.id)
+    addComment(comment)
   })
 
   return (

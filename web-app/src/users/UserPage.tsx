@@ -1,20 +1,21 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router'
 
-import { allNodes } from '../graphql/connections'
-import { ERROR_CODES, hasErrorCode } from '../graphql/errors'
+import { ERROR_CODES, hasErrorCode } from '../api/errors'
+import { allNodes } from '../api/pages'
 import { PostList } from '../posts/PostList'
 import { DateTime } from '../ui/DateTime'
 import { ErrorMessage, Loading } from '../ui/Feedback'
 import { LoadMore } from '../ui/LoadMore'
 import { useDocumentTitle } from '../ui/use-document-title'
-import { userProfileQuery } from './users.queries'
+import { userPostsQuery, userQuery } from './users.queries'
 
 /** A user's page: who they are and what they have published. */
 export const UserPage = () => {
   const { id = '' } = useParams()
-  const profile = useInfiniteQuery(userProfileQuery(id))
-  const user = profile.data?.pages[0].user
+  const profile = useQuery(userQuery(id))
+  const posts = useInfiniteQuery(userPostsQuery(id))
+  const user = profile.data
 
   useDocumentTitle(user?.name)
 
@@ -39,14 +40,22 @@ export const UserPage = () => {
           Writing here since <DateTime value={user.createdAt} />
         </p>
       </header>
-      <PostList posts={allNodes(profile.data)} showAuthor={false} empty={<p>{user.name} hasn't published anything yet.</p>} />
-      <LoadMore
-        label="Show older posts"
-        hasNextPage={profile.hasNextPage}
-        isFetchingNextPage={profile.isFetchingNextPage}
-        fetchNextPage={profile.fetchNextPage}
-        error={profile.isFetchNextPageError ? profile.error : null}
-      />
+      {posts.isPending ? (
+        <Loading label="Loading posts…" />
+      ) : !posts.data ? (
+        <ErrorMessage error={posts.error} />
+      ) : (
+        <>
+          <PostList posts={allNodes(posts.data)} showAuthor={false} empty={<p>{user.name} hasn't published anything yet.</p>} />
+          <LoadMore
+            label="Show older posts"
+            hasNextPage={posts.hasNextPage}
+            isFetchingNextPage={posts.isFetchingNextPage}
+            fetchNextPage={posts.fetchNextPage}
+            error={posts.isFetchNextPageError ? posts.error : null}
+          />
+        </>
+      )}
     </section>
   )
 }

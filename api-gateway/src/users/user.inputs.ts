@@ -19,7 +19,7 @@ export class SignupUserInput {
   @IsString()
   password: string
 
-  @ApiPropertyOptional({ type: 'integer', minimum: 0 })
+  @ApiPropertyOptional({ type: 'integer', minimum: 0, nullable: true, description: 'null for none' })
   @IsOptional()
   @IsInt()
   @Min(0)
@@ -45,7 +45,7 @@ export class UpdateProfileInput {
   @IsNotEmpty()
   name?: string
 
-  @ApiPropertyOptional({ type: 'integer', minimum: 0 })
+  @ApiPropertyOptional({ type: 'integer', minimum: 0, nullable: true, description: 'null for none' })
   @IsOptional()
   @IsInt()
   @Min(0)

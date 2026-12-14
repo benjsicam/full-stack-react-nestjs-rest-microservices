@@ -5,7 +5,7 @@ import type { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 
 import { endSession } from '../auth/session'
-import { createQueryClient } from '../graphql/query-client'
+import { createQueryClient } from '../api/query-client'
 
 type Router = ReturnType<typeof createBrowserRouter>
 
