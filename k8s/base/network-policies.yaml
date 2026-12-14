@@ -3,7 +3,7 @@
 # users/posts/comments-svc -> pgbouncer (Postgres protocol).
 # Kubelet probes are not affected by NetworkPolicy. Egress is left open because the
 # database, Redis and SMTP endpoints live outside the cluster and differ per environment
-# (the gateway uses its Redis, `cache`, for subscriptions, rate limits and refresh token
+# (the gateway uses its Redis, `cache`, for its event bus, rate limits and refresh token
 # sessions; users/posts/comments-svc use another, `entity-cache`, as a read cache);
 # tighten it with egress rules for their CIDRs where you know them. The services still
 # reach Postgres directly, but only for `prisma migrate deploy` at startup.

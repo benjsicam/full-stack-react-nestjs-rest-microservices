@@ -146,12 +146,12 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      # The operations' types are generated from api-gateway/schema.graphql, which the gateway's tests keep current:
-      # fails when an operation no longer fits the schema, or the committed types are out of date (run `make schema`).
-      - name: GraphQL types are current
+      # The API types are generated from api-gateway/openapi.json, which the gateway's tests keep current: fails when
+      # the committed types are out of date (run `make openapi`). The type check above fails when a call no longer fits.
+      - name: API types are current
         run: |
           npm run codegen
-          git diff --exit-code -- src/graphql/generated
+          git diff --exit-code -- src/api/generated
 
       # Vitest fails the run when statements, branches, functions or lines drop below 90% (see vite.config.ts).
       - name: Unit tests with coverage
@@ -183,22 +183,20 @@ jobs:
       - name: Gateway readiness
         run: curl --fail --silent --show-error http://localhost:3000/readyz
 
-      - name: GraphQL smoke test
+      - name: REST smoke test
         run: |
-          curl --fail --silent --show-error http://localhost:3000/ \
+          curl --fail --silent --show-error http://localhost:3000/auth/signup \
             -H 'content-type: application/json' \
-            -d '{"query":"mutation { signup(data: { name: \"CI\", email: \"ci@example.com\", password: \"ci-password-1\" }) { user { id email } } }"}' \
+            -d '{"name":"CI","email":"ci@example.com","password":"ci-password-1"}' \
             | tee /dev/stderr | grep -q '"email":"ci@example.com"'
 
-      # The web app's nginx serves its pages and forwards /graphql to the gateway, on one origin
+      # The web app's nginx serves its pages and forwards /api to the gateway, on one origin
       - name: Web app smoke test
         run: |
           curl --fail --silent --show-error http://localhost:8080/healthz
           curl --fail --silent --show-error http://localhost:8080/posts/any | grep -q '<div id="root">'
-          curl --fail --silent --show-error http://localhost:8080/graphql \
-            -H 'content-type: application/json' \
-            -d '{"query":"{ postCount }"}' \
-            | tee /dev/stderr | grep -q '"postCount"'
+          curl --fail --silent --show-error http://localhost:8080/api/posts/count \
+            | tee /dev/stderr | grep -q '"count"'
 
       - name: Show service status and logs
         if: always()

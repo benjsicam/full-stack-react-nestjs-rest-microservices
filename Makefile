@@ -52,13 +52,13 @@ copy-protos: ## Copy the shared .proto files from _proto into every gRPC package
 build: copy-protos ## Copy the protos and compile every package
 	$(call in_each_package,run build)
 
-.PHONY: schema
-schema: ## Write the gateway's schema to api-gateway/schema.graphql and regenerate the web app's GraphQL types
-	cd api-gateway && npm run schema:update
+.PHONY: openapi
+openapi: ## Write the gateway's OpenAPI document to api-gateway/openapi.json and regenerate the web app's API types
+	cd api-gateway && npm run openapi:update
 	cd web-app && npm run codegen
 
 .PHONY: web-dev
-web-dev: ## Run the web app's dev server on http://localhost:5173, with /graphql forwarded to the gateway on :3000
+web-dev: ## Run the web app's dev server on http://localhost:5173, with /api forwarded to the gateway on :3000
 	cd web-app && npm run dev
 
 .PHONY: docker-build

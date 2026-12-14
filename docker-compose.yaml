@@ -217,7 +217,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: "test"
-      GRAPHQL_PORT: "3000"
+      HTTP_PORT: "3000"
       JWT_ACCESSTOKEN_SECRET: "VtWeuJo5cPrH1gzvLX0HwPkcbVVeMkV0/a2JFeP3hGE="
       JWT_REFRESHTOKEN_SECRET: "tPQz6vb7nJDilma85OQExilvgZX+QyEf1CL95DmfBLA="
       JWT_ISSUER: "application"
@@ -238,7 +238,7 @@ services:
       start_period: 15s
     restart: "on-failure"
 
-  # The web app: its built files, and /graphql forwarded to the gateway, on one origin (http://localhost:8080)
+  # The web app: its built files, and /api forwarded to the gateway, on one origin (http://localhost:8080)
   web-app:
     image: "web-app:dev"
     container_name: "web-app"
@@ -249,7 +249,7 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - "./web-app/nginx/graphql-proxy.conf:/etc/nginx/conf.d/locations/graphql-proxy.conf:ro"
+      - "./web-app/nginx/api-proxy.conf:/etc/nginx/conf.d/locations/api-proxy.conf:ro"
     depends_on:
       api-gateway:
         condition: service_healthy
@@ -356,7 +356,7 @@ services:
       retries: 5
     restart: "on-failure"
 
-  # The gateway's state: rate limits, refresh sessions, token versions, password resets and subscriptions.
+  # The gateway's state: rate limits, refresh sessions, token versions, password resets and the event bus of the event streams.
   # Never evicted: a lost token version would make revoked tokens valid again.
   cache:
     image: "redis:8.12-alpine"

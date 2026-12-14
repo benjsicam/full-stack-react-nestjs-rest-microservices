@@ -1,4 +1,4 @@
-# api-gateway: GraphQL gateway: parses and validates queries, verifies JWTs, hashes passwords with bcrypt and fans out to every service over gRPC.
+# api-gateway: REST gateway: validates requests against its DTOs, verifies JWTs, hashes passwords with bcrypt and fans out to every service over gRPC.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

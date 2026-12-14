@@ -1,4 +1,4 @@
-# web-app: the React app's built files, served by nginx. The GraphQL API is on the same
+# web-app: the React app's built files, served by nginx. The REST API is on the same
 # origin through the HTTPRoute (httproute.yaml), so nginx serves files only.
 apiVersion: apps/v1
 kind: Deployment
