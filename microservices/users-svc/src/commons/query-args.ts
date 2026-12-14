@@ -82,22 +82,6 @@ export function toFindManyArgs(query: IQuery = {}): IFindManyArgs {
   }
 }
 
-/** The most values one `commons.BatchQuery` may carry: as many as the gateway's DataLoaders put in one batch. */
-export const MAX_BATCH_SIZE = 100
-
-/**
- * The where input of each `findMany` of a batch, in the order of the values: `where` ANDed with `field` equal to the
- * value. The gateway batches the related records of many parents this way, such as the posts of many authors, with
- * the same query (search, filter, order and page) for each.
- */
-export function toBatchWheres(field: string, values: string[] = [], where?: Record<string, any>): Record<string, any>[] {
-  if (isEmpty(field)) throw new InvalidQueryError(ERROR_MESSAGES.FIELD_REQUIRED)
-
-  if (values.length > MAX_BATCH_SIZE) throw new InvalidQueryError(ERROR_MESSAGES.BATCH_TOO_LARGE(MAX_BATCH_SIZE))
-
-  return values.map((value) => (where ? { AND: [{ [field]: value }, where] } : { [field]: value }))
-}
-
 /**
  * Guards `deleteMany`: without a filter it would delete every record.
  */

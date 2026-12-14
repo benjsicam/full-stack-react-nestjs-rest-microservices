@@ -4,7 +4,7 @@ import { ClientGrpcProxy } from '@nestjs/microservices'
 import { of } from 'rxjs'
 
 import { currentRequestId, requestContext } from '../logging/request-context'
-import { DataLoaders, MAX_BATCH_SIZE } from './data-loaders'
+import { findByIds, MAX_IDS_PER_CALL, RecordExpander } from './record-expander'
 import { PostExpand } from '../posts/post.inputs'
 import { CommentExpand } from '../comments/comment.inputs'
 
@@ -12,10 +12,10 @@ const pageOf = (...nodes: { id: string }[]) => ({ edges: nodes.map((node) => ({ 
 
 const record = { createdAt: 'then', updatedAt: 'now', version: 0 }
 
-describe('DataLoaders', () => {
+describe('RecordExpander', () => {
   let users: { findMany: Mock }
   let posts: { findMany: Mock }
-  let loaders: DataLoaders
+  let expander: RecordExpander
 
   const client = (service: unknown) => ({ getService: () => service }) as unknown as ClientGrpcProxy
 
@@ -35,38 +35,37 @@ describe('DataLoaders', () => {
 
     users = { findMany: byIds({ name: 'Someone', email: 'someone@example.com' }) }
     posts = { findMany: byIds({ title: 'A post', body: 'Body', published: true, author: 'u1' }) }
-    loaders = new DataLoaders(client(users), client(posts))
-    loaders.onModuleInit()
+    expander = new RecordExpander(client(users), client(posts))
+    expander.onModuleInit()
   })
 
-  describe('by id', () => {
-    it('loads the records of a batch with one findMany, in the order of the ids', async () => {
-      const response = loaders.create()
+  describe('findByIds', () => {
+    it('looks up each id once, with one findMany', async () => {
+      const found = await findByIds(users, ['a', 'b', 'a', 'c'])
 
-      await expect(Promise.all(['a', 'b', 'a', 'c'].map((id) => response.users.load(id).then(({ id }) => id)))).resolves.toEqual(['a', 'b', 'a', 'c'])
-
+      expect([...found.keys()].sort()).toEqual(['a', 'b', 'c'])
       expect(users.findMany).toHaveBeenCalledTimes(1)
       expect(users.findMany).toHaveBeenCalledWith({ where: JSON.stringify({ id: { in: ['a', 'b', 'c'] } }), take: 3 })
     })
 
-    it('fails only the loads of records that do not exist, with NOT_FOUND', async () => {
-      const response = loaders.create()
-      const [found, missing] = await Promise.allSettled([response.posts.load('a'), response.posts.load('missing')])
-
-      expect(found).toEqual({ status: 'fulfilled', value: expect.objectContaining({ id: 'a' }) })
-      expect(missing).toMatchObject({ status: 'rejected', reason: { message: 'Record not found.', code: 'NOT_FOUND' } })
+    it('fails with NOT_FOUND when a record does not exist', async () => {
+      await expect(findByIds(posts, ['a', 'missing'])).rejects.toMatchObject({ message: 'Record not found.', code: 'NOT_FOUND' })
     })
 
-    it(`loads at most ${MAX_BATCH_SIZE} records per call`, async () => {
-      const response = loaders.create()
-      const ids = Array.from({ length: MAX_BATCH_SIZE + 1 }, (_, index) => `user-${index}`)
+    it(`looks up at most ${MAX_IDS_PER_CALL} ids per call`, async () => {
+      const ids = Array.from({ length: MAX_IDS_PER_CALL + 1 }, (_, index) => `user-${index}`)
 
-      await Promise.all(ids.map((id) => response.users.load(id)))
+      await findByIds(users, ids)
 
-      expect(users.findMany.mock.calls.map(([{ take }]) => take)).toEqual([MAX_BATCH_SIZE, 1])
+      expect(users.findMany.mock.calls.map(([{ take }]) => take)).toEqual([MAX_IDS_PER_CALL, 1])
     })
 
-    it('calls the service with the id of the request that loads', async () => {
+    it('makes no call for no ids', async () => {
+      await expect(findByIds(users, [])).resolves.toEqual(new Map())
+      expect(users.findMany).not.toHaveBeenCalled()
+    })
+
+    it('calls the service with the id of the request', async () => {
       const seen: (string | undefined)[] = []
 
       users.findMany.mockImplementation(({ where }) => {
@@ -75,13 +74,9 @@ describe('DataLoaders', () => {
         return of(pageOf(...JSON.parse(where).id.in.map((id: string) => ({ id }))))
       })
 
-      await requestContext.run({ requestId: 'request-1' }, () => loaders.create().users.load('a'))
+      await requestContext.run({ requestId: 'request-1' }, () => findByIds(users, ['a']))
 
       expect(seen).toEqual(['request-1'])
-    })
-
-    it('never shares what one response loaded with another', () => {
-      expect(loaders.create()).not.toBe(loaders.create())
     })
   })
 
@@ -90,18 +85,18 @@ describe('DataLoaders', () => {
     const comment = { id: 'c1', text: 'Nice', author: 'u2', post: 'p1', ...record }
 
     it('answers posts with their author ids only, without expand', async () => {
-      await expect(loaders.posts([post])).resolves.toEqual([{ id: 'p1', title: 'Hello', body: 'World', published: true, authorId: 'u1', ...record }])
+      await expect(expander.posts([post])).resolves.toEqual([{ id: 'p1', title: 'Hello', body: 'World', published: true, authorId: 'u1', ...record }])
       expect(users.findMany).not.toHaveBeenCalled()
     })
 
     it('embeds the authors of posts, without their emails', async () => {
-      const [expanded] = await loaders.posts([post], [PostExpand.author])
+      const [expanded] = await expander.posts([post], [PostExpand.author])
 
       expect(expanded.author).toEqual({ id: 'u1', name: 'Someone', age: null, ...record })
     })
 
-    it('embeds the authors and posts of comments, loading each kind once', async () => {
-      const expanded = await loaders.comments([comment, { ...comment, id: 'c2', author: 'u3' }], [CommentExpand.author, CommentExpand.post])
+    it('embeds the authors and posts of comments, with one call per relation', async () => {
+      const expanded = await expander.comments([comment, { ...comment, id: 'c2', author: 'u3' }], [CommentExpand.author, CommentExpand.post])
 
       expect(expanded.map(({ authorId, author, postId, post }) => [authorId, author.id, postId, post.id, post.authorId])).toEqual([
         ['u2', 'u2', 'p1', 'p1', 'u1'],
@@ -112,7 +107,7 @@ describe('DataLoaders', () => {
     })
 
     it('answers comments with their ids only, without expand', async () => {
-      await expect(loaders.comments([comment])).resolves.toEqual([{ id: 'c1', text: 'Nice', authorId: 'u2', postId: 'p1', ...record }])
+      await expect(expander.comments([comment])).resolves.toEqual([{ id: 'c1', text: 'Nice', authorId: 'u2', postId: 'p1', ...record }])
     })
   })
 })

@@ -20,7 +20,7 @@ import { EventBus } from '../commons/event-bus'
 import { ApiErrors, ApiEventStream, ApiSignedIn } from '../http/api-responses'
 import { notFoundError } from '../http/errors'
 import { EventStreams } from '../http/event-streams'
-import { DataLoaders } from '../loaders/data-loaders'
+import { RecordExpander } from '../expand/record-expander'
 import { requestContext } from '../logging/request-context'
 import { QueryUtils } from '../utils/query.utils'
 import { EVENT_BUS } from '../commons/commons.constants'
@@ -43,7 +43,7 @@ export class CommentsController implements OnModuleInit {
     @Inject(EVENT_BUS)
     private readonly eventBus: EventBus,
 
-    private readonly loaders: DataLoaders,
+    private readonly expander: RecordExpander,
 
     private readonly queryUtils: QueryUtils,
 
@@ -83,7 +83,7 @@ export class CommentsController implements OnModuleInit {
   @ApiOkResponse({ type: Comment })
   @ApiErrors(400, 404)
   async getComment(@Param('id', ParseUUIDPipe) id: string, @Query() { expand }: CommentExpandQuery): Promise<Comment> {
-    const [comment] = await this.loaders.comments([await lastValueFrom(this.commentsService.findUnique({ id }))], expand)
+    const [comment] = await this.expander.comments([await lastValueFrom(this.commentsService.findUnique({ id }))], expand)
 
     return comment
   }
@@ -109,9 +109,9 @@ export class CommentsController implements OnModuleInit {
   streamPostComments(@Req() req: FastifyRequest, @Res() res: FastifyReply, @Param('id', ParseUUIDPipe) id: string, @Query() { expand }: CommentExpandQuery): void {
     const events = this.eventBus.events<CommentRecord>(COMMENT_ADDED).pipe(
       filter((record) => record.post === id),
-      // Each event is answered in turn, with loaders of its own, and the stream's request id in the calls it makes
+      // Each event is answered in turn, with the stream's request id in the calls it makes
       concatMap((record) =>
-        from(requestContext.run({ requestId: req.id }, () => this.loaders.comments([record], expand))).pipe(
+        from(requestContext.run({ requestId: req.id }, () => this.expander.comments([record], expand))).pipe(
           map(([data]) => ({ event: COMMENT_ADDED, data })),
           catchError((error: unknown) => {
             this.logger.warn({ err: error, commentId: record.id }, 'Event not sent')
@@ -154,7 +154,7 @@ export class CommentsController implements OnModuleInit {
 
     await this.eventBus.publish(COMMENT_ADDED, comment)
 
-    return (await this.loaders.comments([comment], expand))[0]
+    return (await this.expander.comments([comment], expand))[0]
   }
 
   @Patch('comments/:id')
@@ -180,7 +180,7 @@ export class CommentsController implements OnModuleInit {
       )
     )
 
-    return (await this.loaders.comments([comment], expand))[0]
+    return (await this.expander.comments([comment], expand))[0]
   }
 
   @Delete('comments/:id')
@@ -215,7 +215,7 @@ export class CommentsController implements OnModuleInit {
 
     return toPage(
       page,
-      await this.loaders.comments(
+      await this.expander.comments(
         page.edges.map(({ node }) => node),
         expand
       )

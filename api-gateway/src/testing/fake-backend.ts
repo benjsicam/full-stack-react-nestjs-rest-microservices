@@ -65,15 +65,6 @@ export class FakeService {
     return of(this.page(query))
   }
 
-  /** As the services do it: a findMany per value, scoped to it by `field`, in the order of the values. */
-  findManyBatch({ query, field, values }: { query: Row; field: string; values: string[] }): Observable<{ results: Row[] }> {
-    this.record('findManyBatch', [{ query, field, values }])
-
-    const results = values.map((value) => this.page({ ...query, where: JSON.stringify({ AND: [{ [field]: value }, parse(query.where)] }) }))
-
-    return of({ results })
-  }
-
   findUnique({ id }: { id: string }): Observable<Row> {
     this.record('findUnique', [{ id }])
 

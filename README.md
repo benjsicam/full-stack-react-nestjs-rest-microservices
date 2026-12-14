@@ -5,7 +5,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 ## Features
 
 - **Web app**: a React single-page app built with [Vite](https://vite.dev/): sign up, log in, reset a forgotten password, manage the account, and write, edit and comment on posts, with new posts and comments appearing live.
-- **REST API gateway**: code first on [Fastify](https://fastify.dev/): the controllers and DTOs are the single source of the request validation and the [OpenAPI](https://www.openapis.org/) document (Swagger UI included), with live updates over server-sent events, [DataLoader](https://github.com/graphql/dataloader) batching of embedded records, Prisma-style filtering and sorting, and cursor pagination.
+- **REST API gateway**: code first on [Fastify](https://fastify.dev/): the controllers and DTOs are the single source of the request validation and the [OpenAPI](https://www.openapis.org/) document (Swagger UI included), with live updates over server-sent events, embedding of related records with one lookup per page, Prisma-style filtering and sorting, and cursor pagination.
 - **gRPC microservices**: users, posts, comments and mail, each a NestJS app with its own PostgreSQL database and [Protocol Buffers](https://protobuf.dev/) contracts.
 - **Security**: HTTP-only cookie auth with rotating refresh tokens, CSRF and CORS protection, Redis-backed rate limits, request validation and limits, and error masking.
 - **Operations**: structured JSON logs with request ids across services, gRPC and HTTP health checks, PgBouncer connection pooling and a Redis read cache.
@@ -16,7 +16,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 | Layer | Technologies |
 | --- | --- |
 | Web app | React, Vite, [TanStack Query](https://tanstack.com/query), [React Router](https://reactrouter.com/), [openapi-typescript](https://openapi-ts.dev/) and [openapi-fetch](https://openapi-ts.dev/openapi-fetch/), nginx |
-| API gateway | NestJS on Fastify, [`@nestjs/swagger`](https://docs.nestjs.com/openapi/introduction), [class-validator](https://github.com/typestack/class-validator), server-sent events, DataLoader, Passport + JWT |
+| API gateway | NestJS on Fastify, [`@nestjs/swagger`](https://docs.nestjs.com/openapi/introduction), [class-validator](https://github.com/typestack/class-validator), server-sent events, Passport + JWT |
 | Microservices | NestJS, gRPC, Protocol Buffers, [Prisma ORM](https://www.prisma.io/orm), [Pug](https://pugjs.org) (mail templates) |
 | Data | [PostgreSQL](https://www.postgresql.org/), [PgBouncer](https://www.pgbouncer.org/), [Redis](https://redis.io/) |
 | Tooling | TypeScript, [SWC](https://swc.rs/), ESLint, Vitest, GNU Make |
@@ -122,7 +122,7 @@ The API's resources are users, posts and comments, and the relations between the
 2. A post is authored by a user, and comments can be submitted on it (`/posts/{id}/comments`).
 3. A comment is authored by a user and belongs to a post.
 
-A record names its relations by id (`authorId`, `postId`); `expand` embeds them instead (see [Embedding related records](#embedding-related-records-dataloader)).
+A record names its relations by id (`authorId`, `postId`); `expand` embeds them instead (see [Embedding related records](#embedding-related-records)).
 
 ## Layers
 
@@ -173,9 +173,9 @@ Each model has its own `*WhereInput` (`AND`, `OR`, `NOT` and a filter per field:
 
 The microservices expose Prisma-style RPCs (`findMany`, `findUnique`, `findFirst`, `count`, `create`, `update`, `deleteMany`). Prisma Client validates every `where` and `orderBy`; invalid ones are answered with `INVALID_ARGUMENT`, which the gateway shows as `BAD_USER_INPUT`.
 
-#### Embedding Related Records (DataLoader)
+#### Embedding Related Records
 
-A post or comment names its author (and a comment its post) by id. `expand=author` (and `expand=post` for comments) embeds the records instead, on lists, single records, writes and event streams alike. They are loaded with [DataLoader](https://github.com/graphql/dataloader), so a list costs one call to a microservice per relation, not one per record (the N+1 problem): the authors of a page of 100 posts take one `findMany` (`id in [...]`) to users-svc. At most 100 keys go in one call. The loaders belong to one request, never to the gateway, so nothing one user loads is served to another, and each event of a stream gets loaders of its own, so it never shows a record as it was before a change. The code is in `api-gateway/src/loaders/`.
+A post or comment names its author (and a comment its post) by id. `expand=author` (and `expand=post` for comments) embeds the records instead, on lists, single records, writes and event streams alike. The related records of a whole page are looked up together, so a list costs one call to a microservice per relation, not one per record (the N+1 problem): the authors of a page of 100 posts take one `findMany` (`id in [...]`) to users-svc. Nothing is kept between requests (or between the events of a stream), so a record is never shown as it was before a change. The code is in `api-gateway/src/expand/`.
 
 #### Event Streams
 
@@ -310,7 +310,7 @@ npm run test:integration
 
 The web app's suite renders the whole app in [jsdom](https://github.com/jsdom/jsdom) with [Testing Library](https://testing-library.com/), answering its API requests with fakes named by the operationIds of the gateway's OpenAPI document (a request to a route the document does not have fails the test) and publishing stream events in memory, and covers every page and flow: signup, login, logout, session expiry and refresh, password reset, the account forms, the feed, search, paging, live posts and comments, and writing, editing and deleting posts and comments.
 
-The gateway's suite starts the whole REST application in-process with in-memory fakes of the microservices and Redis ([`ioredis-mock`](https://github.com/stipsan/ioredis-mock), which runs the Lua scripts), sends its requests over HTTP with [Supertest](https://github.com/forwardemail/supertest) (event streams with `fetch`), and covers every endpoint, validation, auth cookies, refresh token rotation and revocation, revocation on email and password change, password resets, the emails of each action, rate limits, CSRF prevention, CORS, limits, error masking, embedding with batching, event streams and the health endpoints. It also checks that the committed OpenAPI document matches the code and is served with Swagger UI, and the gateway's behaviour with `NODE_ENV=production`.
+The gateway's suite starts the whole REST application in-process with in-memory fakes of the microservices and Redis ([`ioredis-mock`](https://github.com/stipsan/ioredis-mock), which runs the Lua scripts), sends its requests over HTTP with [Supertest](https://github.com/forwardemail/supertest) (event streams with `fetch`), and covers every endpoint, validation, auth cookies, refresh token rotation and revocation, revocation on email and password change, password resets, the emails of each action, rate limits, CSRF prevention, CORS, limits, error masking, embedding (one lookup per relation per page), event streams and the health endpoints. It also checks that the committed OpenAPI document matches the code and is served with Swagger UI, and the gateway's behaviour with `NODE_ENV=production`.
 
 [GitHub Actions](.github/workflows/ci.yml) runs lint, build, unit tests with the coverage gate and the integration suites for every package, checks that the gateway's OpenAPI document and the web app's API types generated from it are current, then builds the Docker Compose stack and waits for every health check to pass. [Another workflow](.github/workflows/k8s.yml) builds every Kustomize overlay and validates it with kubeconform. All CI/CD runs on GitHub Actions.
 

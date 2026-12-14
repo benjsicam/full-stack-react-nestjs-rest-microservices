@@ -20,7 +20,7 @@ import { EventBus } from '../commons/event-bus'
 import { ApiErrors, ApiEventStream, ApiSignedIn } from '../http/api-responses'
 import { notFoundError } from '../http/errors'
 import { EventStreams } from '../http/event-streams'
-import { DataLoaders } from '../loaders/data-loaders'
+import { RecordExpander } from '../expand/record-expander'
 import { requestContext } from '../logging/request-context'
 import { QueryUtils } from '../utils/query.utils'
 import { EVENT_BUS } from '../commons/commons.constants'
@@ -43,7 +43,7 @@ export class PostsController implements OnModuleInit {
     @Inject(EVENT_BUS)
     private readonly eventBus: EventBus,
 
-    private readonly loaders: DataLoaders,
+    private readonly expander: RecordExpander,
 
     private readonly queryUtils: QueryUtils,
 
@@ -87,9 +87,9 @@ export class PostsController implements OnModuleInit {
   @ApiErrors(400)
   streamPosts(@Req() req: FastifyRequest, @Res() res: FastifyReply, @Query() { expand }: PostExpandQuery): void {
     const events = this.eventBus.events<PostRecord>(POST_ADDED).pipe(
-      // Each event is answered in turn, with loaders of its own, and the stream's request id in the calls it makes
+      // Each event is answered in turn, with the stream's request id in the calls it makes
       concatMap((record) =>
-        from(requestContext.run({ requestId: req.id }, () => this.loaders.posts([record], expand))).pipe(
+        from(requestContext.run({ requestId: req.id }, () => this.expander.posts([record], expand))).pipe(
           map(([data]) => ({ event: POST_ADDED, data })),
           catchError((error: unknown) => {
             this.logger.warn({ err: error, postId: record.id }, 'Event not sent')
@@ -108,7 +108,7 @@ export class PostsController implements OnModuleInit {
   @ApiOkResponse({ type: Post })
   @ApiErrors(400, 404)
   async getPost(@Param('id', ParseUUIDPipe) id: string, @Query() { expand }: PostExpandQuery): Promise<Post> {
-    const [post] = await this.loaders.posts([await lastValueFrom(this.postsService.findUnique({ id }))], expand)
+    const [post] = await this.expander.posts([await lastValueFrom(this.postsService.findUnique({ id }))], expand)
 
     return post
   }
@@ -154,7 +154,7 @@ export class PostsController implements OnModuleInit {
     // The stream of new posts is open to everyone, so a draft must never reach it
     if (post.published) await this.eventBus.publish(POST_ADDED, post)
 
-    return (await this.loaders.posts([post], expand))[0]
+    return (await this.expander.posts([post], expand))[0]
   }
 
   @Patch('posts/:id')
@@ -185,7 +185,7 @@ export class PostsController implements OnModuleInit {
 
     if (wasDraft && post.published) await this.eventBus.publish(POST_ADDED, post)
 
-    return (await this.loaders.posts([post], expand))[0]
+    return (await this.expander.posts([post], expand))[0]
   }
 
   @Delete('posts/:id')
@@ -220,7 +220,7 @@ export class PostsController implements OnModuleInit {
 
     return toPage(
       page,
-      await this.loaders.posts(
+      await this.expander.posts(
         page.edges.map(({ node }) => node),
         expand
       )

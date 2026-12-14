@@ -9,7 +9,7 @@ const isPlainObject = (value: unknown): value is Record<string, any> => typeof v
 const hasOnlyKey = (value: Record<string, any>, key: string): boolean => Object.keys(value).length === 1 && key in value
 
 /**
- * The ids of a findMany that only looks records up by id, as the gateway's DataLoaders do: `where` is exactly
+ * The ids of a findMany that only looks records up by id, as the gateway's embedding of related records does: `where` is exactly
  * `{ id: { in: [...] } }`, without select, orderBy or cursor, and the page holds every id. Such a call can be answered
  * from the cache (see EntityCache.readMany). Undefined for any other findMany.
  */

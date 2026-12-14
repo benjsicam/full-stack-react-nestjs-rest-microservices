@@ -2,11 +2,11 @@ import { Module, forwardRef } from '@nestjs/common'
 
 import { PostsModule } from '../posts/posts.module'
 import { UsersModule } from '../users/users.module'
-import { DataLoaders } from './data-loaders'
+import { RecordExpander } from './record-expander'
 
 @Module({
   imports: [forwardRef(() => UsersModule), forwardRef(() => PostsModule)],
-  providers: [DataLoaders],
-  exports: [DataLoaders]
+  providers: [RecordExpander],
+  exports: [RecordExpander]
 })
-export class LoadersModule {}
+export class ExpandModule {}

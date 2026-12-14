@@ -7,14 +7,14 @@ import { PostsController } from './posts.controller'
 
 import { UtilsModule } from '../utils/utils.module'
 import { grpcChannelOptions } from '../grpc/client-options'
-import { LoadersModule } from '../loaders/loaders.module'
+import { ExpandModule } from '../expand/expand.module'
 import { CommonsModule } from '../commons/commons.module'
 import { HttpModule } from '../http/http.module'
 import { ENV } from '../commons/env.constants'
 import { POSTS_SERVICE_CLIENT, POST_PACKAGE } from './posts.constants'
 
 @Module({
-  imports: [ConfigModule, CommonsModule, HttpModule, UtilsModule, forwardRef(() => LoadersModule)],
+  imports: [ConfigModule, CommonsModule, HttpModule, UtilsModule, forwardRef(() => ExpandModule)],
   controllers: [PostsController],
   providers: [
     {

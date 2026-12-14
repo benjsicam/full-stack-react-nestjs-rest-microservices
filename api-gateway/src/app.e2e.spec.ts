@@ -1091,7 +1091,7 @@ describe('API gateway (end to end)', () => {
     })
   })
 
-  describe('expand (DataLoader)', () => {
+  describe('expand', () => {
     const now = new Date().toISOString()
     const seed = (service: FakeService, row: Record<string, any>) => service.rows.push({ createdAt: now, updatedAt: now, version: 0, ...row })
     const callsTo = (service: FakeService, method: string) => service.calls.filter((call) => call.method === method)
