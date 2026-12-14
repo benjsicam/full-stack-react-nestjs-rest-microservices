@@ -9,6 +9,7 @@ import { NEVER, from, lastValueFrom, of, throwError } from 'rxjs'
 import request from 'supertest'
 
 import { RATE_LIMITS, accountKey } from './auth/rate-limiter'
+import { PasswordUtils } from './utils/password.utils'
 import { MAX_JSON_DEPTH } from './commons/decorators'
 import { currentRequestId } from './logging/request-context'
 import { CSRF_HEADER } from './http/security'
@@ -648,14 +649,56 @@ describe('API gateway (end to end)', () => {
       expect((await loginFrom('jane@example.com', 'wrong password', '10.0.4.1')).body.message).toBe('Unable to login')
     })
 
-    it('holds the failure limit for parallel attempts too', async () => {
+    /** Makes each password check take a while, so that parallel logins are all in flight at once. */
+    const slowPasswordChecks = () => {
+      const passwordUtils = app.get(PasswordUtils, { strict: false })
+      const compare = passwordUtils.compare.bind(passwordUtils)
+
+      return vi.spyOn(passwordUtils, 'compare').mockImplementation(async (password, hash) => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+
+        return compare(password, hash)
+      })
+    }
+
+    it('does not let parallel wrong passwords from one address pass the limit together', async () => {
       await signupAndLogin()
 
       const { limit } = RATE_LIMITS.loginFailuresPerAccountAndIp
-      const results = await Promise.all(Array.from({ length: limit + 5 }, () => loginFrom('jane@example.com', 'wrong password', '10.0.8.1')))
+      const slow = slowPasswordChecks()
+      const attempts = await Promise.all(Array.from({ length: limit + 5 }, () => loginFrom('jane@example.com', 'wrong password', '10.0.8.1'))).finally(() => slow.mockRestore())
 
-      expect(results.filter(({ status }) => status === 400)).toHaveLength(limit)
-      expect(results.filter(({ status }) => status === 429)).toHaveLength(5)
+      expect(attempts.filter(({ status }) => status !== 429)).toHaveLength(limit)
+      attempts.filter(({ status }) => status === 429).forEach(expectLimited)
+      await expect(redis.get(`ratelimit:loginFailuresPerAccountAndIp:${accountKey('jane@example.com')}:10.0.8.1`)).resolves.toBe(String(limit))
+    })
+
+    it('does not let parallel wrong passwords from many addresses pass the account limit together', async () => {
+      await signupAndLogin()
+
+      const { limit, windowMs } = RATE_LIMITS.loginFailuresPerAccount
+
+      // Three failures short of the limit
+      await redis.set(`ratelimit:loginFailuresPerAccount:${accountKey('jane@example.com')}`, limit - 3, 'PX', windowMs)
+
+      const slow = slowPasswordChecks()
+      const attempts = await Promise.all(Array.from({ length: 10 }, (_, i) => loginFrom('jane@example.com', 'wrong password', `10.0.7.${i + 1}`))).finally(() => slow.mockRestore())
+
+      expect(attempts.filter(({ status }) => status !== 429)).toHaveLength(3)
+      await expect(redis.get(`ratelimit:loginFailuresPerAccount:${accountKey('jane@example.com')}`)).resolves.toBe(String(limit))
+    })
+
+    it('does not count a login that a service error ended against the account', async () => {
+      const findFirst = vi.spyOn(users, 'findFirst').mockImplementation(() => throwError(() => Object.assign(new Error('14 UNAVAILABLE'), { code: 14, details: 'No connection established' })))
+
+      try {
+        expect((await loginFrom('jane@example.com', 'wrong password', '10.0.8.2')).status).toBe(500)
+      } finally {
+        findFirst.mockRestore()
+      }
+
+      await expect(redis.get(`ratelimit:loginFailuresPerAccount:${accountKey('jane@example.com')}`)).resolves.toBe('0')
+      await expect(redis.get(`ratelimit:loginFailuresPerAccountAndIp:${accountKey('jane@example.com')}:10.0.8.2`)).resolves.toBe('0')
     })
 
     it("clears an account's failed attempts when it logs in", async () => {
