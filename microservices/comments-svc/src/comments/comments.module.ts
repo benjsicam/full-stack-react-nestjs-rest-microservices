@@ -1,21 +1,11 @@
 import { Module } from '@nestjs/common'
-import { LoggerModule } from 'nestjs-pino'
 
-import { Comment } from './comment.entity'
 import { CommentsController } from './comments.controller'
-import { CommentsServiceImpl } from './comments.service'
-import { CommentsSeeder } from './comments.seeder'
+import { CommentsService } from './comments.service'
+import { COMMENTS_SERVICE } from './comments.constants'
 
 @Module({
-  imports: [
-    LoggerModule.forRoot({
-      pinoHttp: {
-        safe: true,
-        prettyPrint: process.env.NODE_ENV === 'development'
-      }
-    })
-  ],
-  controllers: [CommentsController],
-  providers: [CommentsSeeder, { provide: 'CommentsService', useClass: CommentsServiceImpl }, { provide: 'CommentsRepository', useValue: Comment }]
+  providers: [{ provide: COMMENTS_SERVICE, useClass: CommentsService }],
+  controllers: [CommentsController]
 })
 export class CommentsModule {}

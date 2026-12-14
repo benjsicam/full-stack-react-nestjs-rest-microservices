@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+
+import { faker } from '@faker-js/faker'
+
+import { QueryUtils } from './query.utils'
+
+describe('QueryUtils', () => {
+  const utils = new QueryUtils()
+
+  describe('search', () => {
+    it('matches a substring, ignoring case', () => {
+      expect(utils.search('name', 'jane')).toEqual({ name: { contains: 'jane', mode: 'insensitive' } })
+    })
+
+    it.each([undefined, ''])('is empty for %p', (q) => {
+      expect(utils.search('name', q)).toBeUndefined()
+    })
+  })
+
+  describe('where', () => {
+    it('is empty without conditions', () => {
+      expect(utils.where()).toBeUndefined()
+      expect(utils.where(undefined, null, {})).toBeUndefined()
+    })
+
+    it('sends a single condition as it is', () => {
+      const author = faker.string.uuid()
+
+      expect(utils.where({ author }, undefined)).toBe(JSON.stringify({ author }))
+    })
+
+    it('combines several conditions with AND', () => {
+      const author = faker.string.uuid()
+      const where = { OR: [{ author: { equals: 'someone-else' } }] }
+
+      expect(JSON.parse(utils.where({ author }, { title: { contains: 'x' } }, where))).toEqual({ AND: [{ author }, { title: { contains: 'x' } }, where] })
+    })
+  })
+
+  describe('orderBy', () => {
+    it('splits multi-field objects into one field per object', () => {
+      expect(
+        utils.orderBy([
+          { name: 'asc', age: 'desc' },
+          { createdAt: 'desc', updatedAt: null }
+        ])
+      ).toBe(JSON.stringify([{ name: 'asc' }, { age: 'desc' }, { createdAt: 'desc' }]))
+    })
+
+    it.each([[undefined], [null], [[]], [[{}]]])('is empty for %p', (orderBy) => {
+      expect(utils.orderBy(orderBy)).toBeUndefined()
+    })
+  })
+
+  describe('page', () => {
+    it.each([0, -1, 101])('refuses a page size of %d', (size) => {
+      expect(() => utils.page({ first: size })).toThrow('first and last must be between 1 and 100.')
+      expect(() => utils.page({ last: size, before: 'cursor' })).toThrow('first and last must be between 1 and 100.')
+    })
+
+    const cursor = faker.string.alphanumeric(16)
+
+    it('takes the first records', () => {
+      expect(utils.page({ first: 10 })).toEqual({ take: 10 })
+      expect(utils.page({ first: null })).toEqual({ take: undefined })
+    })
+
+    it('takes the first records after a cursor', () => {
+      expect(utils.page({ first: 10, last: 3, after: cursor })).toEqual({ take: 10, after: cursor })
+      expect(utils.page({ after: cursor })).toEqual({ take: undefined, after: cursor })
+    })
+
+    it('takes the last records before a cursor', () => {
+      expect(utils.page({ first: 10, last: 5, before: cursor })).toEqual({ take: 5, before: cursor })
+      expect(utils.page({ before: cursor })).toEqual({ take: undefined, before: cursor })
+    })
+  })
+
+  describe('field names', () => {
+    const names = { authorId: 'author', postId: 'post' }
+
+    it("renames the fields of a where input, through AND, OR and NOT, to the services' own", () => {
+      expect(
+        utils.renameWhere({ authorId: { equals: 'a' }, AND: [{ postId: { in: ['p'] } }], OR: [{ NOT: [{ authorId: { not: { equals: 'b' } } }] }], NOT: { title: { contains: 'x' } } }, names)
+      ).toEqual({ author: { equals: 'a' }, AND: [{ post: { in: ['p'] } }], OR: [{ NOT: [{ author: { not: { equals: 'b' } } }] }], NOT: { title: { contains: 'x' } } })
+    })
+
+    it('renames the fields of an orderBy list', () => {
+      expect(utils.renameOrderBy([{ authorId: 'asc', title: 'desc' }], names)).toEqual([{ author: 'asc', title: 'desc' }])
+    })
+
+    it.each([undefined, null])('leaves %p as it is', (value) => {
+      expect(utils.renameWhere(value, names)).toBe(value)
+      expect(utils.renameOrderBy(value, names)).toBeUndefined()
+    })
+  })
+
+  it('builds findMany arguments', () => {
+    const author = faker.string.uuid()
+
+    expect(utils.findMany([{ author }, utils.search('title', 'x')], [{ title: 'desc' }], { first: 20 })).toEqual({
+      where: JSON.stringify({ AND: [{ author }, { title: { contains: 'x', mode: 'insensitive' } }] }),
+      orderBy: JSON.stringify([{ title: 'desc' }]),
+      take: 20
+    })
+  })
+})

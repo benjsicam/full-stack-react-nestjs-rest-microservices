@@ -1,0 +1,35 @@
+// Prisma schema for the users microservice.
+// Tables and columns are snake_case in PostgreSQL and camelCase in Prisma Client.
+
+generator client {
+  provider             = "prisma-client"
+  output               = "../src/generated/prisma"
+  moduleFormat         = "cjs"
+  importFileExtension  = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A registered user.
+model User {
+  /// The identifier for the user record.
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// The user's name.
+  name      String?
+  /// The user's email.
+  email     String?
+  /// The user's password (bcrypt hash).
+  password  String?
+  /// The user's age.
+  age       Int?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// Optimistic-locking version, incremented on every update.
+  version   Int      @default(0)
+
+  @@index([name])
+  @@index([email])
+  @@map("users")
+}

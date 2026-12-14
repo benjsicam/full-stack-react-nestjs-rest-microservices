@@ -1,70 +1,86 @@
-import { PinoLogger } from 'nestjs-pino'
 import { Controller, Inject } from '@nestjs/common'
-import { GrpcMethod } from '@nestjs/microservices'
-import { isEmpty } from 'lodash'
+import { GrpcMethod, RpcException } from '@nestjs/microservices'
+import { Metadata, status } from '@grpc/grpc-js'
+import { get, isEmpty } from 'lodash'
 
-import { Count, Query } from '../commons/interfaces/commons.interface'
-import { CommentsService, CommentsQueryResult } from './comments.interface'
+import { IBatchQuery, ICount, Iid, IQuery } from '../commons/commons.interface'
+import { ICommentsService, ICommentUpdateInput } from './comments.interface'
+import { IConnection } from '../commons/cursor-pagination.interface'
+import { notFound } from '../commons/rpc-errors'
+import { toBatchWheres, toFindManyArgs, toSelect, toWhere } from '../commons/query-args'
 
-import { Comment } from './comment.entity'
 import { CommentDto } from './comment.dto'
+import { COMMENTS_SERVICE } from './comments.constants'
+import { RPC_METHODS, USER_METADATA_KEY } from '../commons/grpc.constants'
+import { ERROR_MESSAGES } from '../commons/error-messages'
 
 @Controller()
 export class CommentsController {
-  constructor(@Inject('CommentsService') private readonly commentsService: CommentsService, private readonly logger: PinoLogger) {
-    logger.setContext(CommentsController.name)
+  constructor(@Inject(COMMENTS_SERVICE) private readonly service: ICommentsService) {}
+
+  @GrpcMethod(COMMENTS_SERVICE, RPC_METHODS.FIND_MANY)
+  async findMany(query: IQuery): Promise<IConnection<CommentDto>> {
+    return this.service.findMany(toFindManyArgs(query))
   }
 
-  @GrpcMethod('CommentsService', 'findAll')
-  async findAll(query: Query): Promise<CommentsQueryResult> {
-    this.logger.info('CommentsController#findAll.call', query)
+  /** A page of records for each value of the batch's field, in the order of the values (see toBatchWheres). */
+  @GrpcMethod(COMMENTS_SERVICE, RPC_METHODS.FIND_MANY_BATCH)
+  async findManyBatch({ query, field, values }: IBatchQuery): Promise<{ results: IConnection<CommentDto>[] }> {
+    const args = toFindManyArgs(query)
+    const results = await Promise.all(toBatchWheres(field, values, args.where).map((where) => this.service.findMany({ ...args, where })))
 
-    const result: Array<Comment> = await this.commentsService.findAll({
-      attributes: !isEmpty(query.attributes) ? query.attributes : undefined,
-      where: !isEmpty(query.where) ? JSON.parse(query.where) : undefined,
-      order: !isEmpty(query.order) ? JSON.parse(query.order) : undefined,
-      offset: query.offset ? query.offset : 0,
-      limit: query.limit ? query.limit : 25
-    })
-
-    this.logger.info('CommentsController#findAll.result', result)
-
-    return { data: result }
+    return { results }
   }
 
-  @GrpcMethod('CommentsService', 'count')
-  async count(query: Query): Promise<Count> {
-    this.logger.info('CommentsController#count.call', query)
+  @GrpcMethod(COMMENTS_SERVICE, RPC_METHODS.FIND_UNIQUE)
+  async findUnique({ id }: Iid): Promise<CommentDto> {
+    const result = await this.service.findUnique(id)
 
-    const count: number = await this.commentsService.count({
-      where: !isEmpty(query.where) ? JSON.parse(query.where) : undefined
-    })
-
-    this.logger.info('CommentsController#count.result', count)
-
-    return { count }
-  }
-
-  @GrpcMethod('CommentsService', 'create')
-  async create(data: CommentDto): Promise<Comment> {
-    this.logger.info('CommentsController#create.call', data)
-
-    const result: Comment = await this.commentsService.create(data)
-
-    this.logger.info('CommentsController#create.result', result)
+    if (isEmpty(result)) throw notFound()
 
     return result
   }
 
-  @GrpcMethod('CommentsService', 'destroy')
-  async destroy(query: Query): Promise<Count> {
-    this.logger.info('CommentsController#destroy.call', query)
-
-    const count: number = await this.commentsService.destroy({
-      where: !isEmpty(query.where) ? JSON.parse(query.where) : undefined
+  @GrpcMethod(COMMENTS_SERVICE, RPC_METHODS.FIND_FIRST)
+  async findFirst(query: IQuery): Promise<CommentDto> {
+    const result = await this.service.findFirst({
+      select: toSelect(query.select),
+      where: toWhere(query.where)
     })
 
-    this.logger.info('CommentsController#destroy.result', count)
+    if (isEmpty(result)) throw notFound()
+
+    return result
+  }
+
+  @GrpcMethod(COMMENTS_SERVICE, RPC_METHODS.COUNT)
+  async count(query: IQuery): Promise<ICount> {
+    const count: number = await this.service.count({ where: toWhere(query.where) })
+
+    return { count }
+  }
+
+  @GrpcMethod(COMMENTS_SERVICE, RPC_METHODS.CREATE)
+  async create(data: CommentDto): Promise<CommentDto> {
+    return this.service.create(data)
+  }
+
+  @GrpcMethod(COMMENTS_SERVICE, RPC_METHODS.UPDATE)
+  async update(input: ICommentUpdateInput, metadata: Metadata): Promise<CommentDto> {
+    const { id, data } = input
+    const user: string = get(metadata.getMap(), USER_METADATA_KEY, '').toString()
+    const comment = await this.service.findUnique(id)
+
+    if (isEmpty(comment)) throw notFound()
+
+    if (comment.author !== user) throw new RpcException({ code: status.PERMISSION_DENIED, message: ERROR_MESSAGES.NOT_ALLOWED })
+
+    return this.service.update(id, data)
+  }
+
+  @GrpcMethod(COMMENTS_SERVICE, RPC_METHODS.DELETE_MANY)
+  async deleteMany(query: IQuery): Promise<ICount> {
+    const count: number = await this.service.deleteMany({ where: toWhere(query.where) })
 
     return { count }
   }

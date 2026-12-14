@@ -1,25 +1,26 @@
 {
-  "name": "nestjs-api-microservices",
+  "name": "full-stack-react-nestjs-rest-microservices",
   "version": "1.0.0",
-  "description": "A sample REST API Gateway with gRPC back-end microservices built using the NestJS framework.",
+  "description": "A sample GraphQL API Gateway with gRPC back-end microservices built using the NestJS framework.",
   "scripts": {
-    "docs:proto-gen": "./scripts/generate-proto-docs.sh",
-    "install": "./scripts/install.sh",
-    "lint": "./scripts/lint.sh",
-    "build": "./scripts/build.sh",
-    "docker:build": "docker-compose build",
-    "docker:start": "docker-compose up",
-    "docker:teardown": "docker-compose down -v",
-    "start": "npm run install && npm run lint && npm run build && npm run docker:build && npm run docker:start"
+    "docs:proto-gen": "make proto-docs",
+    "install": "make install",
+    "lint": "make lint",
+    "build": "make build",
+    "docker:build": "make docker-build",
+    "docker:start": "make docker-start",
+    "docker:teardown": "make docker-teardown",
+    "jwt:secret": "make jwt-secret",
+    "start": "make start"
   },
   "repository": {
     "type": "git",
-    "url": "git+ssh://git@github.com:benjsicam/nestjs-rest-microservices.git"
+    "url": "git+ssh://git@github.com:benjsicam/full-stack-react-nestjs-rest-microservices.git"
   },
-  "author": "Benj Sicam",
+  "author": "Benj Sicam <benjsicam@gmail.com> (https://github.com/benjsicam)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/benjsicam/nestjs-rest-microservices/issues"
+    "url": "https://github.com/benjsicam/full-stack-react-nestjs-rest-microservices/issues"
   },
-  "homepage": "https://github.com/benjsicam/nestjs-rest-microservices#readme"
+  "homepage": "https://github.com/benjsicam/full-stack-react-nestjs-rest-microservices#readme"
 }

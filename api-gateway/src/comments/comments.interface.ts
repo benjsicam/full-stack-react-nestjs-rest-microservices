@@ -1,23 +1,22 @@
 import { Observable } from 'rxjs'
+import { Metadata } from '@grpc/grpc-js'
 
-import { Count, Query } from '../commons/interfaces/commons.interface'
+import { IBatchQuery, IConnection, IId, IQuery, ICount } from '../commons/commons.interface'
+import { CommentRecord } from './comment.model'
 import { CommentDto } from './comment.dto'
 
-export interface Comment {
+interface IUpdateCommentInput {
   id: string
-  organization: string
-  comment: string
-  createdAt: string
-  updatedAt: string
+  data: CommentDto
 }
 
-export interface CommentsQueryResult {
-  data: Array<Comment>
-}
-
-export interface CommentsService {
-  findAll(query?: Query): Observable<CommentsQueryResult>
-  count(query?: Query): Observable<Count>
-  create(comment: CommentDto): Observable<Comment>
-  destroy(query?: Query): Observable<Count>
+export interface ICommentsService {
+  findMany(query: IQuery, metadata?: Metadata): Observable<IConnection<CommentRecord>>
+  findManyBatch(batch: IBatchQuery, metadata?: Metadata): Observable<{ results: IConnection<CommentRecord>[] }>
+  findUnique(id: IId, metadata?: Metadata): Observable<CommentRecord>
+  findFirst(query: IQuery, metadata?: Metadata): Observable<CommentRecord>
+  count(query: IQuery, metadata?: Metadata): Observable<ICount>
+  create(input: CommentDto, metadata?: Metadata): Observable<CommentRecord>
+  update(input: IUpdateCommentInput, metadata?: Metadata): Observable<CommentRecord>
+  deleteMany(query: IQuery, metadata?: Metadata): Observable<ICount>
 }
