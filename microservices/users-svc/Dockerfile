@@ -1,17 +1,40 @@
-FROM node:12-alpine as build
+FROM node:26-alpine AS build
 
-WORKDIR /usr/local/users-svc
+WORKDIR /usr/share/users-svc
 
-COPY dist package.json ./
+COPY package.json package-lock.json prisma.config.ts ./
+COPY prisma ./prisma
 
-RUN npm install --production
+# postinstall runs `prisma generate`
+RUN npm ci
 
-FROM node:12-alpine
+COPY tsconfig.json tsconfig.build.json nest-cli.json .swcrc ./
+COPY src ./src
 
-WORKDIR /usr/local/users-svc
+RUN npm run build && npm prune --omit=dev
 
-COPY --from=build /usr/local/users-svc .
+FROM node:26-alpine
+
+ARG TARGETARCH=amd64
+ARG GRPC_HEALTH_PROBE_VERSION=v0.4.64
+
+ADD https://github.com/grpc-ecosystem/grpc-health-probe/releases/download/${GRPC_HEALTH_PROBE_VERSION}/grpc_health_probe-linux-${TARGETARCH} /bin/grpc_health_probe
+
+RUN chmod +x /bin/grpc_health_probe
+
+WORKDIR /usr/share/users-svc
+
+COPY --from=build /usr/share/users-svc/package.json /usr/share/users-svc/prisma.config.ts ./
+COPY --from=build /usr/share/users-svc/prisma ./prisma
+COPY --from=build /usr/share/users-svc/node_modules ./node_modules
+COPY --from=build /usr/share/users-svc/dist ./dist
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+ENV NODE_ENV=production
 
 EXPOSE 50051
 
-CMD ["node", "main.js"]
+USER node
+
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["node", "dist/main.js"]

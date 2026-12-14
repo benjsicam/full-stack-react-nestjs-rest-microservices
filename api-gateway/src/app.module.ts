@@ -1,21 +1,14 @@
 import { Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
-import { LoggerModule } from 'nestjs-pino'
 
-import { HealthCheckModule } from './health-check/health-check.module'
-import { OrganizationsModule } from './organizations/organizations.module'
+import { AuthModule } from './auth/auth.module'
+import { CommentsModule } from './comments/comments.module'
+import { HealthModule } from './health/health.module'
+import { LoggingModule } from './logging/logging.module'
+import { PostsModule } from './posts/posts.module'
+import { UsersModule } from './users/users.module'
 
 @Module({
-  imports: [
-    ConfigModule.forRoot(),
-    LoggerModule.forRoot({
-      pinoHttp: {
-        safe: true,
-        prettyPrint: process.env.NODE_ENV === 'development'
-      }
-    }),
-    HealthCheckModule,
-    OrganizationsModule
-  ]
+  imports: [ConfigModule.forRoot(), LoggingModule, HealthModule, AuthModule, UsersModule, PostsModule, CommentsModule]
 })
 export class AppModule {}

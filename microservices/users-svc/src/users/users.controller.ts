@@ -1,45 +1,67 @@
-import { PinoLogger } from 'nestjs-pino'
 import { Controller, Inject } from '@nestjs/common'
 import { GrpcMethod } from '@nestjs/microservices'
 import { isEmpty } from 'lodash'
 
-import { Count, Query } from '../commons/interfaces/commons.interface'
-import { UsersService, UserServiceQueryResult } from './users.interface'
+import { ICount, Iid, IQuery } from '../commons/commons.interface'
+import { IUsersService } from './users.interface'
+import { IConnection } from '../commons/cursor-pagination.interface'
+import { notFound } from '../commons/rpc-errors'
+import { toFindManyArgs, toSelect, toWhere } from '../commons/query-args'
 
-import { User } from './user.entity'
+import { UserDto } from './user.dto'
+import { USERS_SERVICE } from './users.constants'
+import { RPC_METHODS } from '../commons/grpc.constants'
 
 @Controller()
 export class UsersController {
-  constructor(@Inject('UsersService') private readonly usersService: UsersService, private readonly logger: PinoLogger) {
-    logger.setContext(UsersController.name)
+  constructor(@Inject(USERS_SERVICE) private readonly service: IUsersService) {}
+
+  @GrpcMethod(USERS_SERVICE, RPC_METHODS.FIND_MANY)
+  async findMany(query: IQuery): Promise<IConnection<UserDto>> {
+    return this.service.findMany(toFindManyArgs(query))
   }
 
-  @GrpcMethod('UsersService', 'findAll')
-  async findAll(query: Query): Promise<UserServiceQueryResult> {
-    this.logger.info('UsersController#findAll.call', query)
+  @GrpcMethod(USERS_SERVICE, RPC_METHODS.FIND_UNIQUE)
+  async findUnique({ id }: Iid): Promise<UserDto> {
+    const result = await this.service.findUnique(id)
 
-    const result: Array<User> = await this.usersService.findAll({
-      attributes: !isEmpty(query.attributes) ? query.attributes : undefined,
-      where: !isEmpty(query.where) ? JSON.parse(query.where) : undefined,
-      order: !isEmpty(query.order) ? JSON.parse(query.order) : undefined,
-      offset: query.offset ? query.offset : 0,
-      limit: query.limit ? query.limit : 25
-    })
+    if (isEmpty(result)) throw notFound()
 
-    this.logger.info('UsersController#findAll.result', result)
-
-    return { data: result }
+    return result
   }
 
-  @GrpcMethod('UsersService', 'count')
-  async count(query: Query): Promise<Count> {
-    this.logger.info('UsersController#count.call', query)
-
-    const count: number = await this.usersService.count({
-      where: !isEmpty(query.where) ? JSON.parse(query.where) : undefined
+  @GrpcMethod(USERS_SERVICE, RPC_METHODS.FIND_FIRST)
+  async findFirst(query: IQuery): Promise<UserDto> {
+    const result = await this.service.findFirst({
+      select: toSelect(query.select),
+      where: toWhere(query.where)
     })
 
-    this.logger.info('UsersController#count.result', count)
+    if (isEmpty(result)) throw notFound()
+
+    return result
+  }
+
+  @GrpcMethod(USERS_SERVICE, RPC_METHODS.COUNT)
+  async count(query: IQuery): Promise<ICount> {
+    const count: number = await this.service.count({ where: toWhere(query.where) })
+
+    return { count }
+  }
+
+  @GrpcMethod(USERS_SERVICE, RPC_METHODS.CREATE)
+  async create(data: UserDto): Promise<UserDto> {
+    return this.service.create(data)
+  }
+
+  @GrpcMethod(USERS_SERVICE, RPC_METHODS.UPDATE)
+  async update({ id, data }: { id: string; data: UserDto }): Promise<UserDto> {
+    return this.service.update(id, data)
+  }
+
+  @GrpcMethod(USERS_SERVICE, RPC_METHODS.DELETE_MANY)
+  async deleteMany(query: IQuery): Promise<ICount> {
+    const count: number = await this.service.deleteMany({ where: toWhere(query.where) })
 
     return { count }
   }

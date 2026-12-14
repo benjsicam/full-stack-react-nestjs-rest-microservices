@@ -1,34 +1,39 @@
 import { join } from 'path'
 
 import { NestFactory } from '@nestjs/core'
-import { Transport } from '@nestjs/microservices'
+import { Transport, MicroserviceOptions } from '@nestjs/microservices'
 import { Logger } from 'nestjs-pino'
 
 import { AppModule } from './app.module'
-import { UsersSeeder } from './users/users.seeder'
+import { exitOnFatal, handleProcessErrors } from './logging/process-handlers'
+import { USER_PACKAGE } from './users/users.constants'
+import { HEALTH_PACKAGE } from './health/health.controller'
 
-async function bootstrap() {
-  const app = await NestFactory.createMicroservice(AppModule, {
+async function main() {
+  const app = await NestFactory.createMicroservice<MicroserviceOptions>(AppModule, {
     transport: Transport.GRPC,
     options: {
-      url: `${process.env.URL}:${process.env.PORT}`,
-      package: 'users',
-      protoPath: join(__dirname, './_proto/users.proto'),
+      url: `${process.env.GRPC_HOST}:${process.env.GRPC_PORT}`,
+      package: [USER_PACKAGE, HEALTH_PACKAGE],
+      protoPath: [join(__dirname, './_proto/user.proto'), join(__dirname, './_proto/health.proto')],
       loader: {
+        keepCase: true,
         enums: String,
-        objects: true,
+        oneofs: true,
         arrays: true
       }
-    }
+    },
+    // Nest's own startup lines go through the JSON logger too, once it exists
+    bufferLogs: true
   })
 
   app.useLogger(app.get(Logger))
+  // SIGTERM (a rollout, a scale-down) closes the gRPC server and the database connections before the process exits
+  app.enableShutdownHooks()
 
-  const seeder: UsersSeeder = app.get(UsersSeeder)
-
-  await seeder.seedDatabase()
-
-  return app.listenAsync()
+  return app.listen()
 }
 
-bootstrap()
+handleProcessErrors()
+
+main().catch(exitOnFatal('Failed to start'))

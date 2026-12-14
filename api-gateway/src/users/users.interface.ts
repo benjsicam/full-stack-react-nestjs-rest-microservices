@@ -1,23 +1,21 @@
 import { Observable } from 'rxjs'
+import { Metadata } from '@grpc/grpc-js'
 
-import { Count, Query } from '../commons/interfaces/commons.interface'
+import { IConnection, IId, IQuery, ICount } from '../commons/commons.interface'
+import { User } from './user.model'
+import { UserDto } from './user.dto'
 
-export interface User {
+interface UpdateUserInput {
   id: string
-  organization: string
-  loginId: string
-  avatar: string
-  followers: number
-  following: number
-  createdAt: string
-  updatedAt: string
+  data: UserDto
 }
 
-export interface UsersQueryResult {
-  data: Array<User>
-}
-
-export interface UsersService {
-  findAll(query?: Query): Observable<UsersQueryResult>
-  count(query?: Query): Observable<Count>
+export interface IUsersService {
+  findMany(query: IQuery, metadata?: Metadata): Observable<IConnection<User>>
+  findUnique(id: IId, metadata?: Metadata): Observable<User>
+  findFirst(query: IQuery, metadata?: Metadata): Observable<User>
+  count(query: IQuery, metadata?: Metadata): Observable<ICount>
+  create(input: UserDto, metadata?: Metadata): Observable<User>
+  update(input: UpdateUserInput): Observable<User>
+  deleteMany(query: IQuery, metadata?: Metadata): Observable<ICount>
 }

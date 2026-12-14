@@ -1,13 +1,10 @@
 export class UserDto {
   readonly id?: string
-
-  readonly organization: string
-
-  readonly loginId: string
-
-  readonly avatar?: string
-
-  readonly followers?: number
-
-  readonly following?: number
+  readonly name?: string
+  readonly email?: string
+  readonly password?: string
+  readonly age?: number
+  readonly createdAt?: string
+  readonly updatedAt?: string
+  readonly version?: number
 }

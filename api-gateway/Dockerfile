@@ -1,17 +1,28 @@
-FROM node:12-alpine as build
+FROM node:26-alpine AS build
 
-WORKDIR /usr/local/api-gateway
+WORKDIR /usr/share/api-gateway
 
-COPY dist package.json ./
+COPY package.json package-lock.json ./
 
-RUN npm install --production
+RUN npm ci
 
-FROM node:12-alpine
+COPY tsconfig.json tsconfig.build.json nest-cli.json .swcrc ./
+COPY src ./src
 
-WORKDIR /usr/local/api-gateway
+RUN npm run build && npm prune --omit=dev
 
-COPY --from=build /usr/local/api-gateway .
+FROM node:26-alpine
+
+WORKDIR /usr/share/api-gateway
+
+COPY --from=build /usr/share/api-gateway/package.json ./
+COPY --from=build /usr/share/api-gateway/node_modules ./node_modules
+COPY --from=build /usr/share/api-gateway/dist ./dist
+
+ENV NODE_ENV=production
 
 EXPOSE 3000
 
-CMD ["node", "main.js"]
+USER node
+
+CMD ["node", "dist/main.js"]
