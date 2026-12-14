@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { EventEmitter } from 'events'
-import { FastifyReply, FastifyRequest } from 'fastify'
+import { FastifyReply } from 'fastify'
 import { PinoLogger } from 'nestjs-pino'
 import { EMPTY, NEVER, Subject, throwError } from 'rxjs'
 
@@ -13,10 +13,10 @@ describe('EventStreams', () => {
 
   const open = (events = new Subject<ServerSentEvent>()) => {
     const request = new EventEmitter()
-    const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(() => Object.assign(response, { writableEnded: true })), writableEnded: false }
+    const response = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(() => Object.assign(response, { writableEnded: true })), writableEnded: false })
     const reply = { hijack: vi.fn(() => ({ raw: response })), getHeaders: () => ({ 'x-request-id': 'req-1' }) }
 
-    streams.stream({ raw: request } as unknown as FastifyRequest, reply as unknown as FastifyReply, events)
+    streams.stream(reply as unknown as FastifyReply, events)
 
     return { request, response, events }
   }
@@ -57,10 +57,20 @@ describe('EventStreams', () => {
     expect(response.write).toHaveBeenLastCalledWith(': ping\n\n')
   })
 
-  it('stops when the client goes away', () => {
+  it('goes on once the request is read', () => {
     const { request, response, events } = open()
 
     request.emit('close')
+    events.next({ event: 'post-added', data: { id: 'p1' } })
+
+    expect(response.write).toHaveBeenLastCalledWith('event: post-added\ndata: {"id":"p1"}\n\n')
+    expect(response.end).not.toHaveBeenCalled()
+  })
+
+  it('stops when the client goes away', () => {
+    const { response, events } = open()
+
+    response.emit('close')
     events.next({ event: 'post-added', data: {} })
     vi.advanceTimersByTime(HEARTBEAT_MS)
 

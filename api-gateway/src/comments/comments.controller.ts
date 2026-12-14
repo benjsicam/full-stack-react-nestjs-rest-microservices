@@ -122,7 +122,7 @@ export class CommentsController implements OnModuleInit {
       )
     )
 
-    this.eventStreams.stream(req, res, events)
+    this.eventStreams.stream(res, events)
   }
 
   @Get('users/:id/comments')

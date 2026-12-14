@@ -100,7 +100,7 @@ export class PostsController implements OnModuleInit {
       )
     )
 
-    this.eventStreams.stream(req, res, events)
+    this.eventStreams.stream(res, events)
   }
 
   @Get('posts/:id')

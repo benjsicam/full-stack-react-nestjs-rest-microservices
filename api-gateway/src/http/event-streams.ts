@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable } from '@nestjs/common'
-import { FastifyReply, FastifyRequest } from 'fastify'
+import { FastifyReply } from 'fastify'
 import { OutgoingHttpHeaders } from 'http'
 import { PinoLogger } from 'nestjs-pino'
 import { Observable, Subscription } from 'rxjs'
@@ -32,7 +32,7 @@ export class EventStreams implements BeforeApplicationShutdown {
     logger.setContext(EventStreams.name)
   }
 
-  stream(request: FastifyRequest, reply: FastifyReply, events: Observable<ServerSentEvent>): void {
+  stream(reply: FastifyReply, events: Observable<ServerSentEvent>): void {
     const response = reply.hijack().raw
 
     response.writeHead(200, {
@@ -57,7 +57,8 @@ export class EventStreams implements BeforeApplicationShutdown {
     }
 
     this.open.add(end)
-    request.raw.once('close', end)
+    // The response's close, not the request's: the request closes once it is read, while the stream goes on
+    response.once('close', end)
 
     subscription.add(
       events.subscribe({
