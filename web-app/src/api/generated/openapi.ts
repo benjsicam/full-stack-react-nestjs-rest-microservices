@@ -208,7 +208,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a user */
+        /**
+         * Get a user
+         * @description Their public profile: an email is shown to its owner only, on GET /me.
+         */
         get: operations["getUser"];
         put?: never;
         post?: never;
@@ -289,7 +292,7 @@ export interface paths {
         };
         /**
          * List posts
-         * @description A page of posts, drafts included, searched by title with q. Filter with {"published":{"equals":true}} for the published ones.
+         * @description A page of the published posts, and the drafts of the signed-in user, searched by title with q. Filter with {"published":{"equals":true}} for the published ones only.
          */
         get: operations["getPosts"];
         put?: never;
@@ -311,7 +314,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Count posts */
+        /**
+         * Count posts
+         * @description Counts the published posts, and the drafts of the signed-in user.
+         */
         get: operations["getPostCount"];
         put?: never;
         post?: never;
@@ -348,7 +354,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a post */
+        /**
+         * Get a post
+         * @description A draft only for its author: anyone else gets 404.
+         */
         get: operations["getPost"];
         put?: never;
         post?: never;
@@ -395,7 +404,7 @@ export interface paths {
         };
         /**
          * List a user's posts
-         * @description A page of the posts the user wrote, drafts included.
+         * @description A page of the posts the user published, and their drafts too when they are the signed-in user.
          */
         get: operations["getUserPosts"];
         put?: never;
@@ -599,7 +608,6 @@ export interface components {
         UserOrderByInput: {
             id?: components["schemas"]["SortOrder"];
             name?: components["schemas"]["SortOrder"];
-            email?: components["schemas"]["SortOrder"];
             age?: components["schemas"]["SortOrder"];
             createdAt?: components["schemas"]["SortOrder"];
             updatedAt?: components["schemas"]["SortOrder"];
@@ -672,11 +680,21 @@ export interface components {
             NOT?: components["schemas"]["UserWhereInput"][];
             id?: components["schemas"]["UuidFilter"];
             name?: components["schemas"]["StringFilter"];
-            email?: components["schemas"]["StringFilter"];
             age?: components["schemas"]["IntFilter"];
             createdAt?: components["schemas"]["DateTimeFilter"];
             updatedAt?: components["schemas"]["DateTimeFilter"];
             version?: components["schemas"]["IntFilter"];
+        };
+        PublicUser: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            age?: number | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            version: number;
         };
         PageInfo: {
             /** @description The cursor of the first record of the page */
@@ -687,7 +705,7 @@ export interface components {
             hasPreviousPage: boolean;
         };
         UsersPage: {
-            data: components["schemas"]["User"][];
+            data: components["schemas"]["PublicUser"][];
             pageInfo: components["schemas"]["PageInfo"];
         };
         Count: {
@@ -737,17 +755,6 @@ export interface components {
         };
         /** @enum {string} */
         PostExpand: "author";
-        PublicUser: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            age?: number | null;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-            version: number;
-        };
         Post: {
             /** Format: uuid */
             id: string;
@@ -1305,7 +1312,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["PublicUser"];
                 };
             };
             /** @description Invalid input (BAD_USER_INPUT, BAD_REQUEST) */
@@ -1629,6 +1636,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description Not signed in, or the session has ended (UNAUTHENTICATED) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description An unexpected error, logged with the requestId (INTERNAL_SERVER_ERROR) */
             500: {
                 headers: {
@@ -1724,6 +1740,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description Not signed in, or the session has ended (UNAUTHENTICATED) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description An unexpected error, logged with the requestId (INTERNAL_SERVER_ERROR) */
             500: {
                 headers: {
@@ -1800,6 +1825,15 @@ export interface operations {
             };
             /** @description Invalid input (BAD_USER_INPUT, BAD_REQUEST) */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not signed in, or the session has ended (UNAUTHENTICATED) */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

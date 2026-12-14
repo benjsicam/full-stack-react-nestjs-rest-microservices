@@ -6,7 +6,7 @@ import { USER_METADATA_KEY } from '../grpc/client-options'
 
 /**
  * In-memory stand-ins for the gRPC microservices, used by the gateway's end-to-end tests.
- * They understand just enough of Prisma's where input (equality, `equals`, `in`, `contains` and `AND`) to exercise the controllers.
+ * They understand just enough of Prisma's where input (equality, `equals`, `in`, `contains`, `AND` and `OR`) to exercise the controllers.
  */
 
 type Row = Record<string, any>
@@ -28,7 +28,13 @@ const fieldMatches = (value: unknown, filter: unknown): boolean => {
 }
 
 const matches = (row: Row, where: Row = {}): boolean =>
-  Object.entries(where).every(([key, condition]) => (key === 'AND' ? condition.every((clause: Row) => matches(row, clause)) : fieldMatches(row[key], condition)))
+  Object.entries(where).every(([key, condition]) => {
+    if (key === 'AND') return condition.every((clause: Row) => matches(row, clause))
+
+    if (key === 'OR') return condition.some((clause: Row) => matches(row, clause))
+
+    return fieldMatches(row[key], condition)
+  })
 
 const parse = (where?: string): Row => (where ? JSON.parse(where) : {})
 

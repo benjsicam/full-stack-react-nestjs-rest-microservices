@@ -1,5 +1,5 @@
 import { applyDecorators, Type } from '@nestjs/common'
-import { ApiCookieAuth, ApiExtraModels, ApiOkResponse, ApiResponse } from '@nestjs/swagger'
+import { ApiCookieAuth, ApiSecurity, ApiExtraModels, ApiOkResponse, ApiResponse } from '@nestjs/swagger'
 
 import { ErrorResponse } from '../commons/commons.dto'
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from '../auth/auth.constants'
@@ -19,6 +19,9 @@ export const ApiErrors = (...statuses: (keyof typeof DESCRIPTIONS)[]): MethodDec
 
 /** An endpoint for signed-in users: it needs the access token cookie, and answers 401 without it. */
 export const ApiSignedIn = (): MethodDecorator & ClassDecorator => applyDecorators(ApiCookieAuth(ACCESS_TOKEN_COOKIE))
+
+/** An endpoint open to anyone, which shows the signed-in user more: the access token cookie is optional. */
+export const ApiOptionallySignedIn = (): MethodDecorator => applyDecorators(ApiSecurity({}), ApiCookieAuth(ACCESS_TOKEN_COOKIE))
 
 /** An endpoint that needs the refresh token cookie. */
 export const ApiRefreshToken = (): MethodDecorator => applyDecorators(ApiCookieAuth(REFRESH_TOKEN_COOKIE))

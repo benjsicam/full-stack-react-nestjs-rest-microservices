@@ -42,8 +42,8 @@ export class User extends PublicUser {
 
 @ApiSchema({ name: 'UsersPage' })
 export class UsersPage {
-  @ApiProperty({ type: () => [User] })
-  data: User[]
+  @ApiProperty({ type: () => [PublicUser] })
+  data: PublicUser[]
 
   @ApiProperty({ type: () => PageInfo })
   pageInfo: PageInfo

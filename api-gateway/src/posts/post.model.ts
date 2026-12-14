@@ -66,3 +66,9 @@ export const toPost = ({ id, title, body, published, author, createdAt, updatedA
   updatedAt,
   version
 })
+
+/** The posts someone may read: the published ones, and their own drafts (a filter in posts-svc's field names). */
+export const visibleTo = (viewer?: { id: string }): Record<string, unknown> => (viewer ? { OR: [{ published: true }, { author: viewer.id }] } : { published: true })
+
+/** Whether someone may read a post: a draft is its author's alone. */
+export const isVisibleTo = (post: PostRecord, viewer?: { id: string }): boolean => post.published || post.author === viewer?.id

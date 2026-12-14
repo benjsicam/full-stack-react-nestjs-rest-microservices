@@ -7,9 +7,10 @@ import { PinoLogger } from 'nestjs-pino'
 import { catchError, concatMap, EMPTY, from, lastValueFrom, map } from 'rxjs'
 
 import { IPostsService } from './posts.interface'
-import { Post, PostRecord, PostsPage } from './post.model'
+import { isVisibleTo, Post, PostRecord, PostsPage, visibleTo } from './post.model'
 import { CreatePostInput, POST_FIELD_NAMES, PostCountQuery, PostExpandQuery, PostOrderByInput, PostsQuery, PostWhereInput, UpdatePostInput } from './post.inputs'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard'
 import { CurrentUser } from '../auth/user.decorator'
 import { User } from '../users/user.model'
 
@@ -17,7 +18,7 @@ import { CountResponse } from '../commons/commons.dto'
 import { toPage } from '../commons/commons.interface'
 import { ApiJsonQuery } from '../commons/decorators'
 import { EventBus } from '../commons/event-bus'
-import { ApiErrors, ApiEventStream, ApiSignedIn } from '../http/api-responses'
+import { ApiErrors, ApiEventStream, ApiOptionallySignedIn, ApiSignedIn } from '../http/api-responses'
 import { notFoundError } from '../http/errors'
 import { EventStreams } from '../http/event-streams'
 import { RecordExpander } from '../expand/record-expander'
@@ -61,21 +62,28 @@ export class PostsController implements OnModuleInit {
   }
 
   @Get('posts')
-  @ApiOperation({ summary: 'List posts', description: 'A page of posts, drafts included, searched by title with q. Filter with {"published":{"equals":true}} for the published ones.' })
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOptionallySignedIn()
+  @ApiOperation({
+    summary: 'List posts',
+    description: 'A page of the published posts, and the drafts of the signed-in user, searched by title with q. Filter with {"published":{"equals":true}} for the published ones only.'
+  })
   @ApiPostsQuery()
   @ApiOkResponse({ type: PostsPage })
-  @ApiErrors(400)
-  async getPosts(@Query() query: PostsQuery): Promise<PostsPage> {
-    return this.findPosts(query)
+  @ApiErrors(400, 401)
+  async getPosts(@CurrentUser() viewer: User | undefined, @Query() query: PostsQuery): Promise<PostsPage> {
+    return this.findPosts(query, visibleTo(viewer))
   }
 
   @Get('posts/count')
-  @ApiOperation({ summary: 'Count posts' })
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOptionallySignedIn()
+  @ApiOperation({ summary: 'Count posts', description: 'Counts the published posts, and the drafts of the signed-in user.' })
   @ApiJsonQuery('where', PostWhereInput, WHERE_DESCRIPTION)
   @ApiOkResponse({ type: CountResponse })
-  @ApiErrors(400)
-  async getPostCount(@Query() { q, where }: PostCountQuery): Promise<CountResponse> {
-    return lastValueFrom(this.postsService.count({ where: this.queryUtils.where(this.queryUtils.search('title', q), this.queryUtils.renameWhere(where, POST_FIELD_NAMES)) }))
+  @ApiErrors(400, 401)
+  async getPostCount(@CurrentUser() viewer: User | undefined, @Query() { q, where }: PostCountQuery): Promise<CountResponse> {
+    return lastValueFrom(this.postsService.count({ where: this.queryUtils.where(visibleTo(viewer), this.queryUtils.search('title', q), this.queryUtils.renameWhere(where, POST_FIELD_NAMES)) }))
   }
 
   @Get('posts/events')
@@ -104,11 +112,17 @@ export class PostsController implements OnModuleInit {
   }
 
   @Get('posts/:id')
-  @ApiOperation({ summary: 'Get a post' })
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOptionallySignedIn()
+  @ApiOperation({ summary: 'Get a post', description: 'A draft only for its author: anyone else gets 404.' })
   @ApiOkResponse({ type: Post })
-  @ApiErrors(400, 404)
-  async getPost(@Param('id', ParseUUIDPipe) id: string, @Query() { expand }: PostExpandQuery): Promise<Post> {
-    const [post] = await this.expander.posts([await lastValueFrom(this.postsService.findUnique({ id }))], expand)
+  @ApiErrors(400, 401, 404)
+  async getPost(@CurrentUser() viewer: User | undefined, @Param('id', ParseUUIDPipe) id: string, @Query() { expand }: PostExpandQuery): Promise<Post> {
+    const record = await lastValueFrom(this.postsService.findUnique({ id }))
+
+    if (!isVisibleTo(record, viewer)) throw notFoundError()
+
+    const [post] = await this.expander.posts([record], expand)
 
     return post
   }
@@ -129,12 +143,12 @@ export class PostsController implements OnModuleInit {
   @UseGuards(JwtAuthGuard)
   @ApiSignedIn()
   @ApiTags('users')
-  @ApiOperation({ summary: "List a user's posts", description: 'A page of the posts the user wrote, drafts included.' })
+  @ApiOperation({ summary: "List a user's posts", description: 'A page of the posts the user published, and their drafts too when they are the signed-in user.' })
   @ApiPostsQuery()
   @ApiOkResponse({ type: PostsPage })
   @ApiErrors(400, 401)
-  async getUserPosts(@Param('id', ParseUUIDPipe) id: string, @Query() query: PostsQuery): Promise<PostsPage> {
-    return this.findPosts(query, { author: id })
+  async getUserPosts(@CurrentUser() viewer: User, @Param('id', ParseUUIDPipe) id: string, @Query() query: PostsQuery): Promise<PostsPage> {
+    return this.findPosts(query, { AND: [{ author: id }, visibleTo(viewer)] })
   }
 
   @HttpPost('posts')
@@ -206,7 +220,7 @@ export class PostsController implements OnModuleInit {
   }
 
   /** A page of posts, with the query's search, filter, order and expand, within `scope` (such as an author). */
-  private async findPosts({ q, first, last, before, after, where, orderBy, expand }: PostsQuery, scope?: Record<string, string>): Promise<PostsPage> {
+  private async findPosts({ q, first, last, before, after, where, orderBy, expand }: PostsQuery, scope?: Record<string, unknown>): Promise<PostsPage> {
     const page = await lastValueFrom(
       this.postsService.findMany(
         this.queryUtils.findMany([scope, this.queryUtils.search('title', q), this.queryUtils.renameWhere(where, POST_FIELD_NAMES)], this.queryUtils.renameOrderBy(orderBy, POST_FIELD_NAMES), {

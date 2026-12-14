@@ -117,9 +117,6 @@ export class UserWhereInput {
   @OptionalNested(() => StringFilter)
   name?: StringFilter
 
-  @OptionalNested(() => StringFilter)
-  email?: StringFilter
-
   @OptionalNested(() => IntFilter)
   age?: IntFilter
 
@@ -140,9 +137,6 @@ export class UserOrderByInput {
 
   @OptionalEnum(SortOrder, 'SortOrder')
   name?: SortOrder
-
-  @OptionalEnum(SortOrder, 'SortOrder')
-  email?: SortOrder
 
   @OptionalEnum(SortOrder, 'SortOrder')
   age?: SortOrder

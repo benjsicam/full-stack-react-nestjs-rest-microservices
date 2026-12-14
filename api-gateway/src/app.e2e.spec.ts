@@ -666,18 +666,23 @@ describe('API gateway (end to end)', () => {
     it('lists users with search, filters, order and pagination', async () => {
       const { user, cookie } = await signupAndLogin()
 
-      const query = { q: 'JAN', where: { email: { equals: 'jane@example.com' } } }
+      const query = { q: 'JAN', where: { id: { equals: user.id } } }
       const list = await call('get', '/users', { cookie, query: { ...query, first: 5, orderBy: JSON.stringify([{ createdAt: 'desc' }]) } })
+      const { email, ...publicProfile } = user
 
-      expect(list.body).toEqual({ data: [user], pageInfo: { startCursor: user.id, endCursor: user.id, hasNextPage: false, hasPreviousPage: false } })
+      expect(email).toBe('jane@example.com')
+      expect(list.body).toEqual({ data: [publicProfile], pageInfo: { startCursor: user.id, endCursor: user.id, hasNextPage: false, hasPreviousPage: false } })
       expect(users.calls.find(({ method }) => method === 'findMany').args[0]).toEqual({
-        where: JSON.stringify({ AND: [{ name: { contains: 'JAN', mode: 'insensitive' } }, { email: { equals: 'jane@example.com' } }] }),
+        where: JSON.stringify({ AND: [{ name: { contains: 'JAN', mode: 'insensitive' } }, { id: { equals: user.id } }] }),
         orderBy: JSON.stringify([{ createdAt: 'desc' }]),
         take: 5
       })
 
       expect((await call('get', '/users/count', { cookie, query })).body).toEqual({ count: 1 })
-      expect((await call('get', `/users/${user.id}`, { cookie })).body.email).toBe('jane@example.com')
+      expect((await call('get', `/users/${user.id}`, { cookie })).body).toEqual(publicProfile)
+      // Not a way to find out the emails of the accounts either
+      expectError(await call('get', '/users', { cookie, query: { where: { email: { equals: 'jane@example.com' } } } }), 400, 'BAD_REQUEST')
+      expectError(await call('get', '/users', { cookie, query: { orderBy: JSON.stringify([{ email: 'asc' }]) } }), 400, 'BAD_REQUEST')
       expect((await call('get', '/users', { cookie })).body.data).toHaveLength(1)
       expect((await call('get', '/users/count', { cookie })).body).toEqual({ count: 1 })
     })
@@ -1068,6 +1073,37 @@ describe('API gateway (end to end)', () => {
       expect(comments.rows).toHaveLength(1)
     })
 
+    describe('drafts', () => {
+      const write = async (cookie: string, title: string, published: boolean) => (await call('post', '/posts', { body: { title, body: 'Body', published }, cookie })).body
+
+      it('shows a draft to its author only', async () => {
+        const author = await signupAndLogin()
+        const other = await signupAndLogin('rafa@example.com')
+        const draft = await write(author.cookie, 'Draft', false)
+        await write(author.cookie, 'Published', true)
+
+        const titles = async (path: string, cookie?: string) => (await call('get', path, { cookie })).body.data.map(({ title }) => title).sort()
+
+        expect(await titles('/posts')).toEqual(['Published'])
+        expect(await titles('/posts', other.cookie)).toEqual(['Published'])
+        expect(await titles('/posts', author.cookie)).toEqual(['Draft', 'Published'])
+        expect(await titles(`/users/${author.user.id}/posts`, other.cookie)).toEqual(['Published'])
+        expect(await titles(`/users/${author.user.id}/posts`, author.cookie)).toEqual(['Draft', 'Published'])
+
+        expect((await call('get', '/posts/count')).body).toEqual({ count: 1 })
+        expect((await call('get', '/posts/count', { cookie: author.cookie })).body).toEqual({ count: 2 })
+
+        expectError(await call('get', `/posts/${draft.id}`), 404, 'NOT_FOUND', 'Record not found.')
+        expectError(await call('get', `/posts/${draft.id}`, { cookie: other.cookie }), 404, 'NOT_FOUND', 'Record not found.')
+        expect((await call('get', `/posts/${draft.id}`, { cookie: author.cookie })).body.title).toBe('Draft')
+      })
+
+      it('asks for a refresh, rather than hiding drafts, when the access token is no longer valid', async () => {
+        expectUnauthorized(await call('get', '/posts', { cookie: 'access-token=expired' }))
+        expectUnauthorized(await call('get', `/posts/${randomUUID()}`, { cookie: 'access-token=expired' }))
+      })
+    })
+
     it("maps the API's field names to the services' own in filters and orders", async () => {
       const authorId = randomUUID()
       const postId = randomUUID()
@@ -1078,7 +1114,8 @@ describe('API gateway (end to end)', () => {
       await call('get', '/comments/count', { query: { where: { AND: [{ postId: { in: [postId] } }, { authorId: { not: { equals: authorId } } }] } } })
 
       expect(posts.calls[0].args[0]).toEqual({
-        where: JSON.stringify({ OR: [{ author: { equals: authorId } }, { NOT: [{ published: { equals: false } }] }] }),
+        // Within what an anonymous reader may see: the published posts
+        where: JSON.stringify({ AND: [{ published: true }, { OR: [{ author: { equals: authorId } }, { NOT: [{ published: { equals: false } }] }] }] }),
         orderBy: JSON.stringify([{ author: 'asc' }, { title: 'desc' }])
       })
       expect(comments.calls[0].args[0]).toEqual({ where: JSON.stringify({ AND: [{ post: { in: [postId] } }, { author: { not: { equals: authorId } } }] }) })

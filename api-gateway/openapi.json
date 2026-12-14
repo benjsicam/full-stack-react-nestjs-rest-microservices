@@ -618,6 +618,7 @@
     },
     "/users/{id}": {
       "get": {
+        "description": "Their public profile: an email is shown to its owner only, on GET /me.",
         "operationId": "getUser",
         "parameters": [
           {
@@ -635,7 +636,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/User"
+                  "$ref": "#/components/schemas/PublicUser"
                 }
               }
             }
@@ -1001,7 +1002,7 @@
     },
     "/posts": {
       "get": {
-        "description": "A page of posts, drafts included, searched by title with q. Filter with {\"published\":{\"equals\":true}} for the published ones.",
+        "description": "A page of the published posts, and the drafts of the signed-in user, searched by title with q. Filter with {\"published\":{\"equals\":true}} for the published ones only.",
         "operationId": "getPosts",
         "parameters": [
           {
@@ -1116,6 +1117,16 @@
               }
             }
           },
+          "401": {
+            "description": "Not signed in, or the session has ended (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "An unexpected error, logged with the requestId (INTERNAL_SERVER_ERROR)",
             "content": {
@@ -1127,6 +1138,12 @@
             }
           }
         },
+        "security": [
+          {},
+          {
+            "access-token": []
+          }
+        ],
         "summary": "List posts",
         "tags": [
           "posts"
@@ -1214,6 +1231,7 @@
     },
     "/posts/count": {
       "get": {
+        "description": "Counts the published posts, and the drafts of the signed-in user.",
         "operationId": "getPostCount",
         "parameters": [
           {
@@ -1260,6 +1278,16 @@
               }
             }
           },
+          "401": {
+            "description": "Not signed in, or the session has ended (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "An unexpected error, logged with the requestId (INTERNAL_SERVER_ERROR)",
             "content": {
@@ -1271,6 +1299,12 @@
             }
           }
         },
+        "security": [
+          {},
+          {
+            "access-token": []
+          }
+        ],
         "summary": "Count posts",
         "tags": [
           "posts"
@@ -1336,6 +1370,7 @@
     },
     "/posts/{id}": {
       "get": {
+        "description": "A draft only for its author: anyone else gets 404.",
         "operationId": "getPost",
         "parameters": [
           {
@@ -1380,6 +1415,16 @@
               }
             }
           },
+          "401": {
+            "description": "Not signed in, or the session has ended (UNAUTHENTICATED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The record does not exist, or is not yours (NOT_FOUND)",
             "content": {
@@ -1401,6 +1446,12 @@
             }
           }
         },
+        "security": [
+          {},
+          {
+            "access-token": []
+          }
+        ],
         "summary": "Get a post",
         "tags": [
           "posts"
@@ -1734,7 +1785,7 @@
     },
     "/users/{id}/posts": {
       "get": {
-        "description": "A page of the posts the user wrote, drafts included.",
+        "description": "A page of the posts the user published, and their drafts too when they are the signed-in user.",
         "operationId": "getUserPosts",
         "parameters": [
           {
@@ -3073,13 +3124,6 @@
               }
             ]
           },
-          "email": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SortOrder"
-              }
-            ]
-          },
           "age": {
             "allOf": [
               {
@@ -3342,9 +3386,6 @@
           "name": {
             "$ref": "#/components/schemas/StringFilter"
           },
-          "email": {
-            "$ref": "#/components/schemas/StringFilter"
-          },
           "age": {
             "$ref": "#/components/schemas/IntFilter"
           },
@@ -3358,6 +3399,41 @@
             "$ref": "#/components/schemas/IntFilter"
           }
         }
+      },
+      "PublicUser": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ]
       },
       "PageInfo": {
         "type": "object",
@@ -3390,7 +3466,7 @@
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/User"
+              "$ref": "#/components/schemas/PublicUser"
             }
           },
           "pageInfo": {
@@ -3586,41 +3662,6 @@
         "type": "string",
         "enum": [
           "author"
-        ]
-      },
-      "PublicUser": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "age": {
-            "type": "integer",
-            "minimum": 0,
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "version": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "createdAt",
-          "updatedAt",
-          "version"
         ]
       },
       "Post": {

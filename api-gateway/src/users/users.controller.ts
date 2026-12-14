@@ -4,7 +4,7 @@ import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { lastValueFrom } from 'rxjs'
 
 import { IUsersService } from './users.interface'
-import { toUser, User, UsersPage } from './user.model'
+import { PublicUser, toPublicUser, UsersPage } from './user.model'
 import { UserCountQuery, UserOrderByInput, UsersQuery, UserWhereInput } from './user.inputs'
 
 import { CountResponse } from '../commons/commons.dto'
@@ -46,7 +46,7 @@ export class UsersController implements OnModuleInit {
 
     return toPage(
       page,
-      page.edges.map(({ node }) => toUser(node))
+      page.edges.map(({ node }) => toPublicUser(node))
     )
   }
 
@@ -60,10 +60,10 @@ export class UsersController implements OnModuleInit {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get a user' })
-  @ApiOkResponse({ type: User })
+  @ApiOperation({ summary: 'Get a user', description: 'Their public profile: an email is shown to its owner only, on GET /me.' })
+  @ApiOkResponse({ type: PublicUser })
   @ApiErrors(400, 401, 404)
-  async getUser(@Param('id', ParseUUIDPipe) id: string): Promise<User> {
-    return toUser(await lastValueFrom(this.usersService.findUnique({ id })))
+  async getUser(@Param('id', ParseUUIDPipe) id: string): Promise<PublicUser> {
+    return toPublicUser(await lastValueFrom(this.usersService.findUnique({ id })))
   }
 }
