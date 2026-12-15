@@ -12,6 +12,7 @@ import { applyOtelDefaults, ATTR_REQUEST_ID, configuredSampler, Env, isTracingDi
 export const SHUTDOWN_TIMEOUT_MS = 5_000
 
 let sdk: NodeSDK | undefined
+let flushing: Promise<void> | undefined
 
 /**
  * What is traced: the gRPC calls the service serves, in the trace of the caller that the call's metadata names (W3C
@@ -50,19 +51,34 @@ export const startTracing = (env: Env = process.env): NodeSDK | undefined => {
  * Exports the spans still buffered and stops tracing, giving up after timeoutMs. Called as the application shuts down
  * (see AppModule), and before the process exits on a fatal error.
  */
-export const shutdownTracing = async (timeoutMs = SHUTDOWN_TIMEOUT_MS): Promise<void> => {
+export const shutdownTracing = (timeoutMs = SHUTDOWN_TIMEOUT_MS): Promise<void> => {
   const current = sdk
 
   sdk = undefined
 
-  if (!current) return
+  // A later call, such as a fatal error during a graceful shutdown, waits for the export the first one started
+  if (current) flushing = flush(current, timeoutMs)
 
+  return flushing ?? Promise.resolve()
+}
+
+/**
+ * Writes a warning in the shape of the service's log lines: tracing runs before pino may be loaded, and must not load
+ * it (see instrument.ts).
+ */
+export const warn = (msg: string, error?: unknown): void => {
+  const err = error instanceof Error ? { type: error.name, message: error.message } : error
+  process.stdout.write(`${JSON.stringify({ level: 'warn', time: new Date().toISOString(), service: SERVICE_NAME, msg, ...(err !== undefined && { err }) })}\n`)
+}
+
+/** Shuts the SDK down, which exports what it still holds, and reports spans that could not be exported. */
+const flush = async (current: NodeSDK, timeoutMs: number): Promise<void> => {
   let timer: NodeJS.Timeout | undefined
 
   await Promise.race([
-    current.shutdown().catch(() => undefined),
+    current.shutdown().catch((error: unknown) => warn('Could not export the last spans', error)),
     new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, timeoutMs).unref()
+      timer = setTimeout(() => (warn(`Gave up exporting the last spans after ${timeoutMs} ms`), resolve()), timeoutMs).unref()
     })
   ])
   clearTimeout(timer)

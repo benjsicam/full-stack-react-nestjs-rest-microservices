@@ -5,8 +5,9 @@ import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-ho
 import { NodeSDK } from '@opentelemetry/sdk-node'
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace'
 
-import { IGNORED_PRISMA_SPANS, instrumentations, recordError, setRequestId, shutdownTracing, startTracing } from './tracing'
+import { IGNORED_PRISMA_SPANS, instrumentations, recordError, setRequestId, shutdownTracing, startTracing, warn } from './tracing'
 import { ATTR_REQUEST_ID } from './tracing.options'
+import { SERVICE_NAME } from '../commons/service.constants'
 
 describe('tracing', () => {
   describe('startTracing and shutdownTracing', () => {
@@ -45,7 +46,9 @@ describe('tracing', () => {
       expect(shutdown).toHaveBeenCalledTimes(1)
     })
 
-    it('gives up on a shutdown that takes too long, or fails', async () => {
+    it('gives up on a shutdown that takes too long, or fails, and says so', async () => {
+      const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+
       vi.spyOn(NodeSDK.prototype, 'start').mockReturnValue(undefined)
       vi.spyOn(NodeSDK.prototype, 'shutdown').mockReturnValueOnce(new Promise(() => undefined))
 
@@ -56,6 +59,39 @@ describe('tracing', () => {
 
       startTracing({})
       await expect(shutdownTracing()).resolves.toBeUndefined()
+
+      const lines = write.mock.calls.map(([line]) => JSON.parse(String(line)))
+
+      expect(lines[0]).toMatchObject({ level: 'warn', service: SERVICE_NAME, msg: 'Gave up exporting the last spans after 10 ms' })
+      expect(lines[1]).toMatchObject({ level: 'warn', msg: 'Could not export the last spans', err: { type: 'Error', message: 'unreachable' } })
+    })
+
+    it('makes a second call wait for the export the first one started', async () => {
+      let finish: () => void = () => undefined
+
+      vi.spyOn(NodeSDK.prototype, 'start').mockReturnValue(undefined)
+      vi.spyOn(NodeSDK.prototype, 'shutdown').mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+
+      startTracing({})
+
+      const first = shutdownTracing()
+      let secondDone = false
+      const second = shutdownTracing().then(() => (secondDone = true))
+
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(secondDone).toBe(false)
+
+      finish()
+      await Promise.all([first, second])
+      expect(secondDone).toBe(true)
+    })
+
+    it('writes a warning without an error', () => {
+      const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+
+      warn('hello')
+
+      expect(JSON.parse(String(write.mock.calls[0][0]))).not.toHaveProperty('err')
     })
   })
 
