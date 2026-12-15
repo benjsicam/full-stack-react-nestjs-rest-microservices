@@ -1,0 +1,47 @@
+# Jaeger v2, as a trace viewer for docker compose: receives spans from the collector over OTLP/gRPC, keeps the latest
+# ones in memory (lost on restart), and serves its UI on :16686.
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [jaeger_storage_exporter]
+  telemetry:
+    metrics:
+      level: none
+
+extensions:
+  jaeger_query:
+    storage:
+      traces: memory
+    http:
+      endpoint: 0.0.0.0:16686
+    grpc:
+      endpoint: 0.0.0.0:16685
+  jaeger_storage:
+    backends:
+      memory:
+        memory:
+          # The oldest traces go first
+          max_traces: ${env:JAEGER_MAX_TRACES:-50000}
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: memory

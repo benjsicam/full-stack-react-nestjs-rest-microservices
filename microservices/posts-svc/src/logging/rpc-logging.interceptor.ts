@@ -8,6 +8,7 @@ import { catchError, Observable, tap, throwError } from 'rxjs'
 import { CLIENT_ERRORS, codeOf, toRpcError } from '../commons/rpc-errors'
 import { REQUEST_ID_KEY, requestContext, requestIdFrom } from './request-context'
 import { HealthController } from '../health/health.controller'
+import { recordError, setRequestId } from '../tracing/tracing'
 
 /**
  * Logs one line for each call, with the method, its gRPC status and how long it took, and runs the call with the
@@ -33,6 +34,9 @@ export class RpcLoggingInterceptor implements NestInterceptor {
     // Probes call the health check every few seconds
     const completed = rpc.startsWith(`${HealthController.name}.`) ? 'debug' : 'info'
 
+    // The call's span (see tracing.ts) carries its request id, which leads to its log lines
+    setRequestId(requestId)
+
     return new Observable((subscriber) =>
       requestContext.run({ requestId }, () =>
         next
@@ -45,7 +49,10 @@ export class RpcLoggingInterceptor implements NestInterceptor {
               const fields = { rpc, code: status[code], durationMs: durationMs() }
 
               if (CLIENT_ERRORS.has(code)) this.logger.warn({ ...fields, reason: (exception.getError() as { message: string }).message }, 'RPC failed')
-              else this.logger.error({ ...fields, err: error }, 'RPC failed')
+              else {
+                this.logger.error({ ...fields, err: error }, 'RPC failed')
+                recordError(error)
+              }
 
               return throwError(() => exception)
             })

@@ -50,6 +50,13 @@ configMapGenerator:
     behavior: merge
     literals:
       - PASSWORD_RESET_URL=https://dev.app.example.com/reset-password
+  # The deployment.environment.name of the traces, and the share of them kept (every trace).
+  # Errors in a dropped trace still reach the logs.
+  - name: otel
+    behavior: merge
+    literals:
+      - DEPLOYMENT_ENVIRONMENT=dev
+      - OTEL_TRACES_SAMPLER_ARG=1
 
 secretGenerator:
   - name: database

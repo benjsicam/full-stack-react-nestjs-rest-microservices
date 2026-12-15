@@ -6,14 +6,17 @@ Plain manifests composed with [Kustomize](https://kustomize.io/) (built into `ku
 k8s/
 ├── base/                     # environment-agnostic
 │   ├── kustomization.yaml
-│   ├── network-policies.yaml # default-deny ingress, then web app and gateway <- world, services <- gateway, pgbouncer <- db services
+│   ├── network-policies.yaml # default-deny ingress, then web app and gateway <- world, services <- gateway, pgbouncer <- db services, collector <- app, jaeger <- collector
 │   ├── web-app/              # Deployment (nginx), Service, HTTPRoute (app host, /api -> api-gateway), HPA, PDB, ServiceAccount
 │   ├── api-gateway/          # Deployment, Service, HTTPRoute, HPA, VPA, PDB, ServiceAccount, config.env
 │   ├── users-svc/            # Deployment, Service, HPA, VPA, PDB, ServiceAccount, config.env
 │   ├── posts-svc/
 │   ├── comments-svc/
 │   ├── mailer-svc/
-│   └── pgbouncer/            # Deployment, Service, PDB, ServiceAccount, config.env
+│   ├── pgbouncer/            # Deployment, Service, PDB, ServiceAccount, config.env
+│   ├── otel-collector/       # OpenTelemetry Collector: Deployment, Service, PDB, ServiceAccount, config.yaml, config.env
+│   ├── jaeger/               # Jaeger (in-memory trace viewer): Deployment, Service, ServiceAccount, config.yaml
+│   └── otel.env              # Tracing settings of the gateway and the microservices (the `otel` ConfigMap)
 └── overlays/
     ├── dev/                  # namespace dev,  1-3 replicas per service
     ├── staging/              # namespace stg,  2-6 replicas
@@ -76,6 +79,31 @@ users-svc / posts-svc / comments-svc ──(queries)──> pgbouncer Service �
 * **TLS.** `SERVER_TLS_SSLMODE=prefer` encrypts the hop to Postgres when it offers TLS. Set `require` or `verify-full` (with a CA file mounted from a Secret) where your database enforces it.
 * Hardened like the services: UID 70 (`postgres` in the image), read-only root filesystem, no capabilities. The entrypoint renders `pgbouncer.ini` and `userlist.txt` into a memory-backed `emptyDir` at `/etc/pgbouncer`.
 
+## Tracing
+
+The gateway and the microservices send their spans over OTLP/HTTP to the `otel-collector` Service, which batches them and forwards them to the trace backend over OTLP/gRPC. See [Tracing](../README.md#tracing) in the main README for what is traced.
+
+```
+api-gateway, *-svc ──OTLP/HTTP :4318──> otel-collector (2 replicas) ──OTLP/gRPC──> jaeger:4317 (default) or BACKEND_OTLP_ENDPOINT
+```
+
+* **Settings.** `base/otel.env` becomes the `otel` ConfigMap, which every app Deployment reads (`envFrom`): the collector's endpoint, the sampler, and no OTLP logs or metrics. Each overlay merges its `DEPLOYMENT_ENVIRONMENT` and its share of traces (`OTEL_TRACES_SAMPLER_ARG`: dev 1, staging 0.5, prod 0.1). The Deployments add the pod's name, UID, namespace and node to every span (`OTEL_RESOURCE_ATTRIBUTES`, from the Downward API), so the collector needs no access to the Kubernetes API.
+* **Collector.** `otel/opentelemetry-collector-k8s` with a memory limiter (it refuses data before its container's limit, and the SDKs retry), a processor that drops credential headers, and exporter-side batching with a retrying queue. It is stateless, so it scales by adding replicas; tail sampling would need every span of a trace on one replica (the `loadbalancing` exporter in front).
+* **Backend.** By default the collector forwards to the in-cluster Jaeger (`base/jaeger`), which keeps the latest 20,000 traces in memory and loses them when its pod restarts. To keep traces, point an overlay at a durable backend (Grafana Tempo, Jaeger with Elasticsearch or Cassandra, or a vendor that takes OTLP) and drop `jaeger` from `base/kustomization.yaml`:
+
+  ```yaml
+  configMapGenerator:
+    - name: otel-collector
+      behavior: merge
+      literals:
+        - BACKEND_OTLP_ENDPOINT=tempo-distributor.observability:4317
+        - BACKEND_OTLP_INSECURE=false
+  ```
+
+  A backend that needs an API key also needs it in `config.yaml` (`headers` of the exporter), from a Secret added to the collector's `envFrom`. Also allow the collector's egress there if you restrict egress.
+* **Viewing traces.** Jaeger is not routed from outside the cluster (traces show paths, SQL and user ids): `kubectl -n <namespace> port-forward svc/jaeger 16686`, then open http://localhost:16686.
+* **Network policy.** `otel-collector-ingress` admits the gateway and the microservices on 4317/4318; `jaeger-ingress` admits the collector on 4317.
+
 ## Resources and autoscaling
 
 Starting requests, sized from what each service does (users-svc idles at about 55 MiB under a 256 MiB limit):
@@ -105,7 +133,7 @@ To see what the VPA would do to CPU as well without letting it act, add a second
 
 ## Hardening
 
-* Pods run as UID 1000 with a read-only root filesystem, no capabilities, no privilege escalation and the RuntimeDefault seccomp profile; namespaces enforce the `restricted` Pod Security Standard. `/tmp` is an `emptyDir`. Prisma's `migrate deploy` in the entrypoint works under these settings.
+* Pods run as UID 1000 (the collector and Jaeger as 10001, their images' user) with a read-only root filesystem, no capabilities, no privilege escalation and the RuntimeDefault seccomp profile; namespaces enforce the `restricted` Pod Security Standard. `/tmp` is an `emptyDir`. Prisma's `migrate deploy` in the entrypoint works under these settings.
 * Service account tokens are not mounted; no workload talks to the API server.
 * Probes: a startup probe (up to 2 minutes, covering migrations), then liveness (`/healthz`, or gRPC health service `liveness`, which never touches the database) and readiness (`/readyz`, or the default gRPC health service, which checks the database).
 * Rolling updates never drop below the current replica count (`maxUnavailable: 0`), a `preStop` sleep lets endpoints drain, and a PodDisruptionBudget allows one pod at a time to be evicted.
@@ -113,6 +141,8 @@ To see what the VPA would do to CPU as well without letting it act, add a second
 * Generated ConfigMaps and Secrets carry a content hash, so a config change rolls the pods that use it.
 
 ## Known limits
+
+* **Client trace context.** The gateway continues the trace of a `traceparent` header that a client sends, sampled flag included, so a client can have its own requests traced even where the overlay keeps one trace in ten. If that matters, have the Gateway API's data plane drop or replace `traceparent` and `tracestate` on the way in.
 
 * **gRPC load balancing.** The gateway keeps one long-lived HTTP/2 connection to each service's ClusterIP, so pods the HPA adds to a backend get no traffic from gateway pods that were already connected. Either run a mesh that balances per request (Istio, Linkerd, Cilium) or set `grpc.max_connection_age_ms` on the services' gRPC servers so clients reconnect periodically.
 * The gateway's `/readyz` fails when any backend is down, which takes every gateway pod out of rotation at once. That keeps errors explicit, but you may prefer readiness on the gateway alone and per-field errors for the failing backend.

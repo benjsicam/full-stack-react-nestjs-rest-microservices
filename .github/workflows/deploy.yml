@@ -99,6 +99,9 @@ jobs:
           context: ${{ matrix.context }}
           push: true
           tags: ${{ steps.name.outputs.tags }}
+          # The service.version of the traces (the web app has no use for it)
+          build-args: |
+            SERVICE_VERSION=${{ env.SHA }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.SHA }}

@@ -2,13 +2,18 @@ import { PinoLogger } from 'nestjs-pino'
 import pino, { Logger } from 'pino'
 
 import { loggerOptions } from './logger.options'
+import { shutdownTracing } from '../tracing/tracing'
+
+/** How long a fatal error waits for the last spans to be exported before the process exits. */
+export const FATAL_TRACING_TIMEOUT_MS = 2_000
 
 // The application's logger once it is up, or one of the same configuration before that
 const fatalLogger = (): Logger => PinoLogger.root ?? pino(loggerOptions(process.env))
 
 /**
- * Logs an error the process cannot recover from, and exits with 1 once the line is written, so that the
- * orchestrator restarts the service and the reason is in its logs.
+ * Logs an error the process cannot recover from, and exits with 1 once the line is written and the last spans are
+ * exported (or FATAL_TRACING_TIMEOUT_MS has passed), so that the orchestrator restarts the service and the reason is
+ * in its logs and traces.
  */
 export const exitOnFatal =
   (message: string, exit: (code: number) => void = (code) => process.exit(code)) =>
@@ -16,7 +21,7 @@ export const exitOnFatal =
     const logger = fatalLogger()
 
     logger.fatal({ err: error }, message)
-    logger.flush(() => exit(1))
+    void shutdownTracing(FATAL_TRACING_TIMEOUT_MS).finally(() => logger.flush(() => exit(1)))
   }
 
 /**

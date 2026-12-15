@@ -5,6 +5,7 @@ import { PinoLogger } from 'nestjs-pino'
 import { Logger } from 'pino'
 
 import { currentRequestId } from '../logging/request-context'
+import { recordError } from '../tracing/tracing'
 
 /** The `code` of the errors clients see. */
 export const ERROR_CODES = {
@@ -188,6 +189,7 @@ export const createErrorResponse =
     const requestId = currentRequestId()
 
     logger()?.error({ err: error, path }, 'Request failed')
+    recordError(error)
 
     return {
       body: { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, code: ERROR_CODES.INTERNAL_SERVER_ERROR, message: ERROR_MESSAGES.UNEXPECTED, ...(requestId && { requestId }) },

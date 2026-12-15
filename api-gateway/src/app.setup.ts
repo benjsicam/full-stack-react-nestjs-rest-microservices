@@ -9,6 +9,7 @@ import { ERROR_CODES, ERROR_MESSAGES, ErrorFilter } from './http/errors'
 import { BODY_LIMIT, corsOptions, parseOrigins, passesCsrfCheck } from './http/security'
 import { REQUEST_ID_KEY, requestContext, requestIdFrom } from './logging/request-context'
 import { setupOpenApi } from './openapi/openapi'
+import { setHttpRoute, setRequestId } from './tracing/tracing'
 import { NODE_ENVS } from './commons/env.constants'
 
 /**
@@ -53,6 +54,9 @@ export const setupApp = async (app: NestFastifyApplication): Promise<NestFastify
     Object.assign(request.raw, { clientIp: request.ip })
     // Whether a response may be shared depends on the Origin header (see corsOptions)
     reply.header('vary', 'Origin')
+    // The request's span is named after its route, and carries its id, which leads to its log lines
+    setHttpRoute(request.routeOptions.url)
+    setRequestId(request.id)
     // Everything that handles the request, and the calls it makes to the microservices, runs with its id
     requestContext.run({ requestId: request.id }, done)
   })

@@ -1,0 +1,57 @@
+# OpenTelemetry Collector: receives the spans of the gateway and the microservices over OTLP,
+# and forwards them to the trace backend that BACKEND_OTLP_ENDPOINT names (config.env):
+# the in-cluster Jaeger by default, or a managed backend (Tempo, Honeycomb, Grafana Cloud, ...).
+extensions:
+  # Liveness and readiness: GET :13133/
+  health_check:
+    endpoint: ${env:POD_IP}:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: ${env:POD_IP}:4317
+      http:
+        endpoint: ${env:POD_IP}:4318
+
+processors:
+  # Refuses data (the SDKs retry) before the container reaches its memory limit; first in the pipeline
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  # Never forward credentials, should an instrumentation ever capture them
+  attributes/scrub:
+    actions:
+      - key: http.request.header.authorization
+        action: delete
+      - key: http.request.header.cookie
+        action: delete
+      - key: http.response.header.set-cookie
+        action: delete
+
+exporters:
+  otlp_grpc/backend:
+    endpoint: ${env:BACKEND_OTLP_ENDPOINT}
+    tls:
+      insecure: ${env:BACKEND_OTLP_INSECURE}
+    # Batches spans, and buffers them (in memory) while the backend is unreachable
+    sending_queue:
+      enabled: true
+      queue_size: 2000
+      batch: {}
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 5m
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/scrub]
+      exporters: [otlp_grpc/backend]
+  telemetry:
+    logs:
+      level: info
+      encoding: json

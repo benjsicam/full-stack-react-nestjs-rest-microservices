@@ -4,9 +4,9 @@ import { LoggerOptions, stdTimeFunctions } from 'pino'
 
 import { currentRequestId } from './request-context'
 import { NODE_ENVS } from '../commons/env.constants'
+import { SERVICE_NAME } from '../commons/service.constants'
 
-/** The name of the service, in every log line. */
-export const SERVICE_NAME = 'comments-svc'
+export { SERVICE_NAME }
 
 const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']
 
