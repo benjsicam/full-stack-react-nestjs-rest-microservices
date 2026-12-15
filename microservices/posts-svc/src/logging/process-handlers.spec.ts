@@ -12,7 +12,7 @@ describe('process-handlers', () => {
     process.removeAllListeners('uncaughtException')
   })
 
-  it('logs the error as fatal, then exits with 1 once the logs are flushed', () => {
+  it('logs the error as fatal, then exits with 1 once the logs are flushed', async () => {
     const root = pino({ level: 'silent' })
     const fatal = vi.spyOn(root, 'fatal')
     const exit = vi.fn()
@@ -24,7 +24,7 @@ describe('process-handlers', () => {
     exitOnFatal('Failed to start', exit)(error)
 
     expect(fatal).toHaveBeenCalledWith({ err: error }, 'Failed to start')
-    expect(exit).toHaveBeenCalledWith(1)
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1))
   })
 
   it('logs with a logger of its own before the application has one', async () => {
@@ -38,17 +38,17 @@ describe('process-handlers', () => {
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1))
   })
 
-  it('exits the process by default', () => {
+  it('exits the process by default', async () => {
     const exit = vi.spyOn(process, 'exit').mockReturnValue(undefined as never)
 
     vi.spyOn(PinoLogger, 'root', 'get').mockReturnValue(pino({ level: 'silent' }))
 
     exitOnFatal('Failed to start')(new Error('boom'))
 
-    expect(exit).toHaveBeenCalledWith(1)
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1))
   })
 
-  it('exits on unhandled rejections and uncaught exceptions', () => {
+  it('exits on unhandled rejections and uncaught exceptions', async () => {
     const exit = vi.fn()
 
     vi.spyOn(PinoLogger, 'root', 'get').mockReturnValue(pino({ level: 'silent' }))
@@ -58,6 +58,6 @@ describe('process-handlers', () => {
     process.emit('unhandledRejection', new Error('rejected'), Promise.resolve())
     process.emit('uncaughtException', new Error('thrown'))
 
-    expect(exit).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(2))
   })
 })

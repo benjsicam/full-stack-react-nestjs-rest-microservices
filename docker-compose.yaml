@@ -29,6 +29,13 @@ x-pgbouncer: &pgbouncer
     retries: 5
   restart: "on-failure"
 
+# Tracing settings shared by the gateway and the microservices: their spans go to the OpenTelemetry Collector below,
+# which forwards them to Jaeger (http://localhost:16686). Every trace is kept here; Kubernetes samples (k8s/base/otel.env).
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+  OTEL_TRACES_SAMPLER: "parentbased_always_on"
+  DEPLOYMENT_ENVIRONMENT: "local"
+
 services:
   comments-svc:
     image: "comments-svc:dev"
@@ -39,14 +46,18 @@ services:
       - "frontend"
       - "backend"
       - "commentsdomain"
+      - "telemetry"
     expose:
       - "50051"
     depends_on:
+      otel-collector:
+        condition: service_started
       comments-pgbouncer:
         condition: service_healthy
       entity-cache:
         condition: service_healthy
     environment:
+      <<: *otel-env
       NODE_ENV: "test"
       GRPC_HOST: "0.0.0.0"
       GRPC_PORT: "50051"
@@ -81,14 +92,18 @@ services:
       - "frontend"
       - "backend"
       - "postsdomain"
+      - "telemetry"
     expose:
       - "50051"
     depends_on:
+      otel-collector:
+        condition: service_started
       posts-pgbouncer:
         condition: service_healthy
       entity-cache:
         condition: service_healthy
     environment:
+      <<: *otel-env
       NODE_ENV: "test"
       GRPC_HOST: "0.0.0.0"
       GRPC_PORT: "50051"
@@ -123,14 +138,18 @@ services:
       - "frontend"
       - "backend"
       - "usersdomain"
+      - "telemetry"
     expose:
       - "50051"
     depends_on:
+      otel-collector:
+        condition: service_started
       users-pgbouncer:
         condition: service_healthy
       entity-cache:
         condition: service_healthy
     environment:
+      <<: *otel-env
       NODE_ENV: "test"
       GRPC_HOST: "0.0.0.0"
       GRPC_PORT: "50051"
@@ -164,9 +183,11 @@ services:
     networks:
       - "frontend"
       - "mailerdomain"
+      - "telemetry"
     expose:
       - "50051"
     environment:
+      <<: *otel-env
       NODE_ENV: "test"
       GRPC_HOST: "0.0.0.0"
       GRPC_PORT: "50051"
@@ -176,7 +197,10 @@ services:
       SMTP_SECURE: "false"
       MAIL_FROM: "\"REST Blog\" <no-reply@blog.localhost>"
     depends_on:
-      - "mailpit"
+      mailpit:
+        condition: service_started
+      otel-collector:
+        condition: service_started
     healthcheck:
       test: ["CMD", "/bin/grpc_health_probe", "-addr=:50051"]
       interval: 10s
@@ -202,9 +226,12 @@ services:
       context: "./api-gateway"
     networks:
       - "frontend"
+      - "telemetry"
     ports:
       - "3000:3000"
     depends_on:
+      otel-collector:
+        condition: service_started
       cache:
         condition: service_healthy
       comments-svc:
@@ -216,6 +243,7 @@ services:
       mailer-svc:
         condition: service_healthy
     environment:
+      <<: *otel-env
       NODE_ENV: "test"
       HTTP_PORT: "3000"
       JWT_ACCESSTOKEN_SECRET: "VtWeuJo5cPrH1gzvLX0HwPkcbVVeMkV0/a2JFeP3hGE="
@@ -258,6 +286,38 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: "on-failure"
+
+  # Receives the spans of the gateway and the microservices (OTLP: gRPC on 4317, HTTP on 4318) and forwards them to Jaeger
+  otel-collector:
+    image: "otel/opentelemetry-collector-k8s:0.167.0"
+    container_name: "otel-collector"
+    command: ["--config", "/etc/otelcol/config.yaml"]
+    networks:
+      - "telemetry"
+    expose:
+      - "4317"
+      - "4318"
+    volumes:
+      - "./observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro"
+    depends_on:
+      - "jaeger"
+    restart: "on-failure"
+
+  # The trace viewer: http://localhost:16686. Keeps the latest traces in memory only.
+  jaeger:
+    image: "jaegertracing/jaeger:2.23.0"
+    container_name: "jaeger"
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    networks:
+      - "telemetry"
+    expose:
+      - "4317"
+    ports:
+      # Traces show request paths and SQL: this machine only
+      - "127.0.0.1:16686:16686"
+    volumes:
+      - "./observability/jaeger.yaml:/etc/jaeger/config.yaml:ro"
     restart: "on-failure"
 
   comments-pgbouncer:
@@ -397,6 +457,7 @@ networks:
   postsdomain:
   usersdomain:
   mailerdomain:
+  telemetry:
 
 volumes:
   commentsdata:

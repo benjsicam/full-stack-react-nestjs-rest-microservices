@@ -32,6 +32,11 @@ COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 ENV NODE_ENV=production
 
+# The service.version of its traces: the deploy workflow builds the image with the commit it deploys. After the
+# files, so that a new commit rebuilds no other layer.
+ARG SERVICE_VERSION=
+ENV SERVICE_VERSION=${SERVICE_VERSION}
+
 EXPOSE 50051
 
 USER node

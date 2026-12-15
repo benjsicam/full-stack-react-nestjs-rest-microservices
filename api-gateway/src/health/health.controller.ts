@@ -7,6 +7,7 @@ import { catchError, firstValueFrom, map, of, timeout } from 'rxjs'
 
 import { IHealthService, IReadiness } from './health.interface'
 import { Liveness, Readiness } from './health.model'
+import { LIVENESS_PATH, READINESS_PATH } from './health.constants'
 
 export const HEALTH_CLIENTS = 'HealthCheckClients'
 
@@ -15,8 +16,7 @@ export const HEALTH_PACKAGE = 'grpc.health.v1'
 export const HEALTH_SERVICE = 'Health'
 
 /** The routes of the liveness and readiness probes. */
-export const LIVENESS_PATH = 'healthz'
-export const READINESS_PATH = 'readyz'
+export { LIVENESS_PATH, READINESS_PATH }
 
 /**
  * HTTP health endpoints for docker compose and Kubernetes.

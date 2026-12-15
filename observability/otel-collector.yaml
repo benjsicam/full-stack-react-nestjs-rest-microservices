@@ -1,0 +1,41 @@
+# OpenTelemetry Collector for docker compose: receives the services' spans over OTLP and forwards them to Jaeger.
+# Kubernetes runs its own copy of this pipeline (k8s/base/otel-collector/config.yaml).
+extensions:
+  # Liveness and readiness: GET :13133/
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Refuses data (the services retry) before the collector runs out of memory
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 50
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+    # Batches spans, and buffers them while Jaeger is unreachable
+    sending_queue:
+      enabled: true
+      batch: {}
+    retry_on_failure:
+      enabled: true
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_grpc/jaeger]

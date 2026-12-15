@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common'
+import { Module, OnApplicationShutdown } from '@nestjs/common'
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { MailerModule as MailModule } from '@nestjs-modules/mailer'
 
@@ -7,6 +7,7 @@ import { LoggingModule } from './logging/logging.module'
 import { MailerModule } from './mailer/mailer.module'
 import { mailOptions } from './mail.options'
 import { ENV } from './commons/env.constants'
+import { shutdownTracing } from './tracing/tracing'
 
 @Module({
   imports: [
@@ -30,4 +31,12 @@ import { ENV } from './commons/env.constants'
     MailerModule
   ]
 })
-export class AppModule {}
+export class AppModule implements OnApplicationShutdown {
+  /**
+   * Exports the last spans once everything else has shut down: Nest calls the root module's hook last, so the spans of
+   * the calls that were still being served are in.
+   */
+  onApplicationShutdown(): Promise<void> {
+    return shutdownTracing()
+  }
+}

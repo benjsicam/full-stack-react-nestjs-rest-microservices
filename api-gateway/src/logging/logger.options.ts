@@ -6,10 +6,10 @@ import { Options } from 'pino-http'
 
 import { currentRequestId } from './request-context'
 import { NODE_ENVS } from '../commons/env.constants'
-import { LIVENESS_PATH, READINESS_PATH } from '../health/health.controller'
+import { LIVENESS_PATH, READINESS_PATH } from '../health/health.constants'
+import { SERVICE_NAME } from '../commons/service.constants'
 
-/** The name of the service, in every log line. */
-export const SERVICE_NAME = 'api-gateway'
+export { SERVICE_NAME }
 
 /** Paths whose requests are not logged: the probes call them every few seconds. */
 export const UNLOGGED_PATHS = [`/${LIVENESS_PATH}`, `/${READINESS_PATH}`]

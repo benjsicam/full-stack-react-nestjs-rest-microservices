@@ -1,12 +1,18 @@
 import { Controller } from '@nestjs/common'
 import { GrpcMethod } from '@nestjs/microservices'
 import { MailerService } from '@nestjs-modules/mailer'
+import { SpanKind } from '@opentelemetry/api'
 
 import { invalidArgument } from '../commons/rpc-errors'
 import { ISendMailInput, ISendMailPayload } from './mailer.interface'
 import { TEMPLATES, isSingleAddress, templateContext } from './templates'
 import { MAILER_SERVICE, SEND_METHOD } from './mailer.constants'
 import { ERROR_MESSAGES } from '../commons/error-messages'
+import { withSpan } from '../tracing/tracing'
+
+/** The span of sending a mail over SMTP, and its attribute naming the template (never the address or the data). */
+export const SEND_MAIL_SPAN = 'smtp send'
+export const ATTR_MAIL_TEMPLATE = 'app.mail.template'
 
 @Controller()
 export class MailerController {
@@ -37,7 +43,7 @@ export class MailerController {
 
     if ('invalid' in result) throw invalidArgument(ERROR_MESSAGES.INVALID_FIELD(result.invalid))
 
-    await this.service.sendMail({ to, subject, template, context: { ...result.context, subject } })
+    await withSpan(SEND_MAIL_SPAN, { [ATTR_MAIL_TEMPLATE]: template }, () => this.service.sendMail({ to, subject, template, context: { ...result.context, subject } }), SpanKind.CLIENT)
 
     return { isSent: true }
   }

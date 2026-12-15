@@ -1,3 +1,6 @@
+// First: tracing must start before the libraries it instruments are loaded
+import './tracing/instrument'
+
 import { join } from 'path'
 
 import { NestFactory } from '@nestjs/core'

@@ -8,7 +8,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 - **REST API gateway**: code first on [Fastify](https://fastify.dev/): the controllers and DTOs are the single source of the request validation and the [OpenAPI](https://www.openapis.org/) document (Swagger UI included), with live updates over server-sent events, embedding of related records with one lookup per page, Prisma-style filtering and sorting, and cursor pagination.
 - **gRPC microservices**: users, posts, comments and mail, each a NestJS app with its own PostgreSQL database and [Protocol Buffers](https://protobuf.dev/) contracts.
 - **Security**: HTTP-only cookie auth with rotating refresh tokens, CSRF and CORS protection, Redis-backed rate limits, request validation and limits, and error masking.
-- **Operations**: structured JSON logs with request ids across services, gRPC and HTTP health checks, PgBouncer connection pooling and a Redis read cache.
+- **Operations**: distributed tracing with [OpenTelemetry](https://opentelemetry.io/) across the gateway and every service (viewed in [Jaeger](https://www.jaegertracing.io/)), structured JSON logs with request and trace ids, gRPC and HTTP health checks, PgBouncer connection pooling and a Redis read cache.
 - **Delivery**: [Vitest](https://vitest.dev/) suites with a coverage gate, [GitHub Actions](https://github.com/features/actions) CI, Docker Compose for local runs, and [Kustomize](https://kustomize.io/) manifests deployed to dev, staging and prod.
 
 ## Tech Stack
@@ -19,6 +19,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 | API gateway | NestJS on Fastify, [`@nestjs/swagger`](https://docs.nestjs.com/openapi/introduction), [class-validator](https://github.com/typestack/class-validator), server-sent events, Passport + JWT |
 | Microservices | NestJS, gRPC, Protocol Buffers, [Prisma ORM](https://www.prisma.io/orm), [Pug](https://pugjs.org) (mail templates) |
 | Data | [PostgreSQL](https://www.postgresql.org/), [PgBouncer](https://www.pgbouncer.org/), [Redis](https://redis.io/) |
+| Observability | [OpenTelemetry](https://opentelemetry.io/) (Node SDK, OTLP, the Collector), [Jaeger](https://www.jaegertracing.io/), pino |
 | Tooling | TypeScript, [SWC](https://swc.rs/), ESLint, Vitest, GNU Make |
 | Delivery | Docker, Docker Compose, [Mailpit](https://mailpit.axllent.org), GitHub Actions, GitHub Container Registry, Kubernetes with Kustomize |
 
@@ -29,6 +30,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 - [Architecture](#architecture)
 - [Layers](#layers)
 - [Logging and Errors](#logging-and-errors)
+- [Tracing](#tracing)
 - [Health Checks](#health-checks)
 - [Testing](#testing)
 - [Deployment](#deployment)
@@ -51,6 +53,8 @@ Install the following on your machine:
 2. Once it is done, the web app runs on [http://localhost:8080](http://localhost:8080), the REST API on [http://localhost:3000](http://localhost:3000), and its documentation, Swagger UI, on [http://localhost:3000/docs](http://localhost:3000/docs), where every operation can be tried (log in with `POST /auth/login` first: the cookies then go with the other calls). The OpenAPI document itself is at [`/docs/openapi.json`](http://localhost:3000/docs/openapi.json) and [`/docs/openapi.yaml`](http://localhost:3000/docs/openapi.yaml), and committed as [`api-gateway/openapi.json`](api-gateway/openapi.json).
 
    Mailpit catches every email the app sends: read them on [http://localhost:8025](http://localhost:8025). Password reset links lead to the web app.
+
+   Every request is traced: follow it through the gateway and the microservices in Jaeger on [http://localhost:16686](http://localhost:16686) (see [Tracing](#tracing)).
 
 3. To work on the web app with hot reload, keep the stack running and run `make web-dev`: the Vite dev server on [http://localhost:5173](http://localhost:5173) forwards `/api` to the gateway on port 3000 (or `GATEWAY_URL`). The gateway's `PASSWORD_RESET_URL` still points at port 8080.
 
@@ -89,6 +93,7 @@ The root `Makefile` holds the project-wide tasks. Run `make help` to list them. 
 │   └── mailer-svc/          # Renders and sends account emails over SMTP
 ├── web-app/                 # React + Vite single-page app, served by nginx
 ├── k8s/                     # Kustomize base and dev, staging and prod overlays
+├── observability/           # OpenTelemetry Collector and Jaeger configuration for Docker Compose
 ├── docs/                    # Diagrams and the generated gRPC API docs
 ├── .github/workflows/       # CI, Kubernetes manifest checks and deployment
 ├── docker-compose.yaml      # Runs the whole stack locally
@@ -285,6 +290,42 @@ Every service logs with [pino](https://getpino.io/) (through [`nestjs-pino`](htt
 - **Redaction**: passwords, tokens, cookies and authorization headers are replaced with `[Redacted]` wherever they appear in a logged object.
 - **Errors**: the microservices answer every error with a gRPC status: query mistakes are `INVALID_ARGUMENT`, and Prisma errors get their own (a missing record `NOT_FOUND`, a duplicate `ALREADY_EXISTS`, a missing related record `FAILED_PRECONDITION`, a write conflict `ABORTED`, an unreachable or overloaded database `UNAVAILABLE`); anything else is `INTERNAL`. Their messages are the services' own, never Prisma's or the database's. The caller's mistakes are logged as warnings, anything else as errors with the stack. The gateway shows the client errors to the client (`BAD_USER_INPUT`, `NOT_FOUND`, `FORBIDDEN`, `CONFLICT`) and masks anything else (see [Security](#security)), logging the original error with its stack and the request's path. A microservice that is down or times out is never mistaken for a wrong password or an invalid token.
 - **Crashes**: an unhandled promise rejection, an uncaught exception or a failure to start is logged at `fatal`, and the process exits with status 1 for Docker or Kubernetes to restart it. On `SIGTERM` the services close their servers and connections before exiting.
+
+## Tracing
+
+The gateway and every microservice are traced with the [OpenTelemetry](https://opentelemetry.io/) Node SDK: a request is one trace, from the gateway's HTTP span through the gRPC calls it makes to each microservice, down to their SQL queries, Redis commands and mail.
+
+```text
+api-gateway ──OTLP/HTTP──┐
+users-svc ───────────────┤
+posts-svc ───────────────┼──> OpenTelemetry Collector ──OTLP/gRPC──> Jaeger (or another backend)
+comments-svc ────────────┤      batching, retries,
+mailer-svc ──────────────┘      memory limits
+```
+
+- **Start-up**: each service's `main.ts` imports `tracing/instrument.ts` before anything else, which starts the SDK (`tracing/tracing.ts`) before Nest, gRPC, Prisma, pg, ioredis and pino are loaded, so that the instrumentations can patch them. The modules it imports must never load those libraries.
+- **What is traced**: the gateway's HTTP requests, named after their route (`GET /posts/:id`), and its Redis commands (by command name only: their arguments hold tokens and emails); gRPC calls on both sides; in users-svc, posts-svc and comments-svc, the Prisma operation (`User.create`), its SQL (without parameters) and the read cache's Redis commands; in mailer-svc, the SMTP send (with the template's name, never the address). Unexpected errors are recorded on the span, with the exception. The probes (`/healthz`, `/readyz`, the gRPC health service) are not traced.
+- **Propagation**: [W3C Trace Context](https://www.w3.org/TR/trace-context/) and baggage, in the HTTP headers that reach the gateway and in the metadata of every gRPC call.
+- **Logs and traces**: every log line written in a span carries its `trace_id`, `span_id` and `trace_flags`, and every span of a request carries its `app.request.id` (the `requestId` of its logs and its `X-Request-Id`), so you can go from a log line to its trace and back.
+- **Resource**: `service.name`, `service.namespace`, `service.version` (the commit the image was built from), `deployment.environment.name`, the host, process and container, and in Kubernetes the pod, namespace and node.
+- **Sampling**: head sampling where a trace starts (the gateway), and the services follow the caller's decision, so a trace is kept or dropped whole. Docker Compose keeps every trace; the Kubernetes overlays keep all of them in dev, half in staging and one in ten in prod.
+- **Shutdown**: on `SIGTERM`, and before exiting on a fatal error, the spans still buffered are exported (for at most 5 seconds, 2 on a fatal error).
+
+The SDK reads the [standard environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/); set them in the environment (a `.env` file is read too late, after tracing has started):
+
+| Variable | Values | Default |
+| --- | --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's OTLP endpoint | `http://localhost:4318` |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`, `http/json` or `grpc` (then port 4317) | `http/protobuf` |
+| `OTEL_TRACES_SAMPLER` | `parentbased_traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `traceidratio`, `always_on`, `always_off` | `parentbased_always_on` |
+| `OTEL_TRACES_SAMPLER_ARG` | The share of traces kept by a ratio sampler, from 0 to 1 | `1` |
+| `OTEL_SDK_DISABLED` | `true` turns tracing off | `false` |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | Override or add resource attributes (`key=value,...`) | |
+| `OTEL_LOGS_EXPORTER`, `OTEL_METRICS_EXPORTER` | `otlp` sends logs or metrics over OTLP too | `none` (logs go to stdout) |
+| `DEPLOYMENT_ENVIRONMENT` | `deployment.environment.name` | `NODE_ENV`, else `development` |
+| `SERVICE_VERSION` | `service.version` (the Docker images get it at build time) | the package's version |
+
+Docker Compose runs the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) ([`observability/otel-collector.yaml`](observability/otel-collector.yaml)) and [Jaeger](https://www.jaegertracing.io/) ([`observability/jaeger.yaml`](observability/jaeger.yaml)), whose UI is on [http://localhost:16686](http://localhost:16686): pick a service, or search by tag, such as `app.request.id=<the X-Request-Id of a response>`. Jaeger keeps the latest traces in memory only. Kubernetes runs the same pipeline (see [k8s/README.md](k8s/README.md#tracing)).
 
 ## Health Checks
 
