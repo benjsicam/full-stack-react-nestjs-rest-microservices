@@ -1,4 +1,4 @@
-# Full-Stack React + NestJS REST Microservices
+# React + NestJS REST Microservices
 
 A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](https://react.dev/) web app, a REST API gateway with an [OpenAPI](https://www.openapis.org/) document generated from its code, and [gRPC](https://grpc.io/) microservices, all in TypeScript and built with the [NestJS](https://nestjs.com/) framework on the back end. It is meant for learning and as a starting point for new projects.
 
@@ -101,7 +101,7 @@ The web app talks only to the REST API gateway, which exposes the microservices 
 
 ### Architecture Diagram
 
-![Architecture Diagram](https://raw.githubusercontent.com/benjsicam/full-stack-react-nestjs-rest-microservices/master/docs/img/archi-diagram.png)
+![Architecture Diagram](https://raw.githubusercontent.com/benjsicam/react-nestjs-rest-microservices/master/docs/img/archi-diagram.png)
 
 This architecture implements the following microservice design patterns:
 
@@ -116,7 +116,7 @@ This architecture implements the following microservice design patterns:
 
 The API's resources are users, posts and comments, and the relations between them, shown below.
 
-![Data Model](https://raw.githubusercontent.com/benjsicam/full-stack-react-nestjs-rest-microservices/master/docs/img/graph-model.png)
+![Data Model](https://raw.githubusercontent.com/benjsicam/react-nestjs-rest-microservices/master/docs/img/graph-model.png)
 
 1. Users write both posts and comments, so a user is the author of posts and comments (`/users/{id}/posts`, `/users/{id}/comments`, and the signed-in user's `/me/posts`).
 2. A post is authored by a user, and comments can be submitted on it (`/posts/{id}/comments`).
@@ -326,7 +326,7 @@ Everything runs in containers. Each package has a Dockerfile, and the Docker Com
 
 The [Deploy workflow](.github/workflows/deploy.yml) starts when CI passes on `master` (or by hand from the Actions tab, for the tip of `master`):
 
-1. It builds the six images and pushes them to GitHub Container Registry as `ghcr.io/benjsicam/full-stack-react-nestjs-rest-microservices/<service>`, tagged with the full commit SHA and `latest`, with signed build provenance (`gh attestation verify oci://<image>:<sha> -R benjsicam/full-stack-react-nestjs-rest-microservices`).
+1. It builds the six images and pushes them to GitHub Container Registry as `ghcr.io/benjsicam/react-nestjs-rest-microservices/<service>`, tagged with the full commit SHA and `latest`, with signed build provenance (`gh attestation verify oci://<image>:<sha> -R benjsicam/react-nestjs-rest-microservices`).
 2. It deploys to the `dev`, then `staging`, then `prod` [GitHub Environment](https://docs.github.com/actions/deployment/targeting-different-environments/using-environments-for-deployment): for each it [writes the secret files, pins every image to the commit and applies the Kustomize overlay](.github/workflows/deploy-environment.yml) (namespaces `dev`, `stg` and `prod`), then waits for every Deployment to roll out.
 
 One-time setup in the repository's **Settings**:
