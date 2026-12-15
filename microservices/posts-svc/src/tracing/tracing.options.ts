@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { Attributes, Context, Link, SpanKind, trace } from '@opentelemetry/api'
+import { Attributes, Context, Link, SpanKind, SpanContext, trace, TraceFlags } from '@opentelemetry/api'
 import { AlwaysOffSampler, AlwaysOnSampler, ParentBasedSampler, Sampler, SamplingDecision, SamplingResult, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace'
 import { ATTR_DEPLOYMENT_ENVIRONMENT_NAME, ATTR_SERVICE_NAME, ATTR_SERVICE_NAMESPACE, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions'
 
@@ -96,16 +96,20 @@ export const configuredSampler = (env: Env): Sampler => {
  */
 export const HEALTH_SPAN_PREFIX = 'grpc.grpc.health.v1.Health/'
 
+const isSpanContextSampled = ({ traceFlags }: SpanContext): boolean => (traceFlags & TraceFlags.SAMPLED) === TraceFlags.SAMPLED
+
 /**
  * Drops the traces that the probes start, and leaves every other decision to the sampler it wraps. A health check the
- * gateway's readiness probe makes is not traced there, so it comes without a parent and is dropped here too; under a
- * parent-based sampler, so is everything the check does (a database query).
+ * gateway's readiness probe makes is not traced there, so it comes without a parent and is dropped here too. Everything
+ * the check does (a database query) is dropped with it, whatever sampler this one wraps: a span whose parent was started
+ * in this process and not sampled is not sampled either, as a parent-based sampler would decide.
  */
 export class ProbeFilterSampler implements Sampler {
   constructor(private readonly sampler: Sampler) {}
 
   shouldSample(context: Context, traceId: string, spanName: string, spanKind: SpanKind, attributes: Attributes, links: Link[]): SamplingResult {
-    if (!trace.getSpanContext(context) && spanName.startsWith(HEALTH_SPAN_PREFIX)) return { decision: SamplingDecision.NOT_RECORD }
+    const parent = trace.getSpanContext(context)
+    if (parent ? !parent.isRemote && !isSpanContextSampled(parent) : spanName.startsWith(HEALTH_SPAN_PREFIX)) return { decision: SamplingDecision.NOT_RECORD }
 
     return this.sampler.shouldSample(context, traceId, spanName, spanKind, attributes, links)
   }

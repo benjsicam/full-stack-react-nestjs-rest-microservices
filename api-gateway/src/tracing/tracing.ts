@@ -11,7 +11,7 @@ import { defaultResource, envDetector, hostDetector, osDetector, processDetector
 import { NodeSDK } from '@opentelemetry/sdk-node'
 
 import { SERVICE_NAME } from '../commons/service.constants'
-import { applyOtelDefaults, ATTR_REQUEST_ID, configuredSampler, Env, isTracingDisabled, isUntracedRequest, resourceAttributes } from './tracing.options'
+import { applyOtelDefaults, ATTR_REQUEST_ID, configuredSampler, Env, isTracingDisabled, isUntracedRequest, ProbeFilterSampler, resourceAttributes } from './tracing.options'
 
 /** How long shutdown waits for the spans still buffered to be exported, so that it never holds up the exit for long. */
 export const SHUTDOWN_TIMEOUT_MS = 5_000
@@ -50,7 +50,7 @@ export const startTracing = (env: Env = process.env): NodeSDK | undefined => {
     resource: defaultResource().merge(resourceFromAttributes(resourceAttributes(env))),
     // In order of precedence, lowest first: OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES (envDetector) win
     resourceDetectors: [serviceInstanceIdDetector, processDetector, hostDetector, osDetector, containerDetector, envDetector],
-    sampler: configuredSampler(env),
+    sampler: new ProbeFilterSampler(configuredSampler(env)),
     instrumentations: instrumentations()
   })
   sdk.start()

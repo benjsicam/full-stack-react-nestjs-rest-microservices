@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { Attributes } from '@opentelemetry/api'
-import { AlwaysOffSampler, AlwaysOnSampler, ParentBasedSampler, Sampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace'
+import { Attributes, Context, Link, SpanContext, SpanKind, trace, TraceFlags } from '@opentelemetry/api'
+import { AlwaysOffSampler, AlwaysOnSampler, ParentBasedSampler, Sampler, SamplingDecision, SamplingResult, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace'
 import { ATTR_DEPLOYMENT_ENVIRONMENT_NAME, ATTR_SERVICE_NAME, ATTR_SERVICE_NAMESPACE, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions'
 
 import { SERVICE_NAME } from '../commons/service.constants'
@@ -96,3 +96,32 @@ export const UNTRACED_PATHS = [`/${LIVENESS_PATH}`, `/${READINESS_PATH}`]
 
 /** Whether a request to this URL is a probe's, and so is not traced. */
 export const isUntracedRequest = (url = ''): boolean => UNTRACED_PATHS.includes(url.split('?')[0])
+
+/**
+ * The start of the names the gRPC instrumentation gives the calls to the standard health service (grpc.health.v1.Health),
+ * which the readiness check makes to every backend.
+ */
+export const HEALTH_SPAN_PREFIX = 'grpc.grpc.health.v1.Health/'
+
+const isSpanContextSampled = ({ traceFlags }: SpanContext): boolean => (traceFlags & TraceFlags.SAMPLED) === TraceFlags.SAMPLED
+
+/**
+ * Drops the health checks that start a trace, and leaves every other decision to the sampler it wraps. The readiness
+ * probe's request is not traced (see UNTRACED_PATHS), so its calls are not either; this also covers a health check made
+ * outside a request. A span whose parent was started in this process and not sampled is not sampled either, as a
+ * parent-based sampler would decide, so whatever a dropped span does is dropped with it under any sampler.
+ */
+export class ProbeFilterSampler implements Sampler {
+  constructor(private readonly sampler: Sampler) {}
+
+  shouldSample(context: Context, traceId: string, spanName: string, spanKind: SpanKind, attributes: Attributes, links: Link[]): SamplingResult {
+    const parent = trace.getSpanContext(context)
+    if (parent ? !parent.isRemote && !isSpanContextSampled(parent) : spanName.startsWith(HEALTH_SPAN_PREFIX)) return { decision: SamplingDecision.NOT_RECORD }
+
+    return this.sampler.shouldSample(context, traceId, spanName, spanKind, attributes, links)
+  }
+
+  toString(): string {
+    return `ProbeFilter{${this.sampler.toString()}}`
+  }
+}

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api'
-import { AlwaysOffSampler, AlwaysOnSampler, ParentBasedSampler, SamplingDecision, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace'
+import { AlwaysOffSampler, AlwaysOnSampler, TracerProvider, ParentBasedSampler, SamplingDecision, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace'
 
 import { applyOtelDefaults, configuredSampler, HEALTH_SPAN_PREFIX, isTracingDisabled, packageVersion, ProbeFilterSampler, resourceAttributes, samplerRatio, SERVICE_NAMESPACE } from './tracing.options'
 import { SERVICE_NAME } from '../commons/service.constants'
@@ -114,6 +114,17 @@ describe('tracing options', () => {
 
     it("drops the health checks that start a trace (the probes')", () => {
       expect(decision()).toBe(SamplingDecision.NOT_RECORD)
+    })
+
+    it('drops what a dropped health check does, though the wrapped sampler would record it', () => {
+      const span = new TracerProvider({ sampler }).getTracer('test').startSpan(`${HEALTH_SPAN_PREFIX}Check`)
+      expect(span.isRecording()).toBe(false)
+      expect(decision(trace.setSpan(ROOT_CONTEXT, span), 'prisma:client:operation')).toBe(SamplingDecision.NOT_RECORD)
+    })
+
+    it('honours an unsampled parent from another service, as the sampler it wraps decides', () => {
+      const remote = trace.setSpanContext(ROOT_CONTEXT, { traceId, spanId: 'b7ad6b7169203331', traceFlags: 0, isRemote: true })
+      expect(decision(remote, 'grpc.post.PostService/FindAll')).toBe(SamplingDecision.RECORD_AND_SAMPLED)
     })
 
     it('leaves every other decision to the sampler it wraps', () => {

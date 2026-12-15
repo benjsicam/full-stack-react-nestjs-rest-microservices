@@ -4,11 +4,23 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { AlwaysOffSampler, AlwaysOnSampler, ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace'
+import { ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api'
+import { AlwaysOffSampler, AlwaysOnSampler, ParentBasedSampler, SamplingDecision, TracerProvider, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace'
 
-import { applyOtelDefaults, configuredSampler, isTracingDisabled, isUntracedRequest, packageVersion, resourceAttributes, samplerRatio, SERVICE_NAMESPACE } from './tracing.options'
+import {
+  applyOtelDefaults,
+  configuredSampler,
+  HEALTH_SPAN_PREFIX,
+  isTracingDisabled,
+  isUntracedRequest,
+  packageVersion,
+  ProbeFilterSampler,
+  resourceAttributes,
+  samplerRatio,
+  SERVICE_NAMESPACE
+} from './tracing.options'
 import { SERVICE_NAME } from '../commons/service.constants'
-import { LIVENESS_PATH, READINESS_PATH } from '../health/health.controller'
+import { HEALTH_PACKAGE, HEALTH_SERVICE, LIVENESS_PATH, READINESS_PATH } from '../health/health.controller'
 
 describe('tracing options', () => {
   describe('applyOtelDefaults', () => {
@@ -108,5 +120,33 @@ describe('tracing options', () => {
     [undefined, false]
   ])('does not trace a request to %p: %s', (url, untraced) => {
     expect(isUntracedRequest(url)).toBe(untraced)
+  })
+
+  describe('ProbeFilterSampler', () => {
+    const sampler = new ProbeFilterSampler(new AlwaysOnSampler())
+    const traceId = '0af7651916cd43dd8448eb211c80319c'
+    const context = (traceFlags: number, isRemote = false) => trace.setSpanContext(ROOT_CONTEXT, { traceId, spanId: 'b7ad6b7169203331', traceFlags, isRemote })
+    const decision = (parent = ROOT_CONTEXT, name = `${HEALTH_SPAN_PREFIX}Check`) => sampler.shouldSample(parent, traceId, name, SpanKind.CLIENT, {}, []).decision
+
+    it('names the calls to the standard health service', () => {
+      expect(HEALTH_SPAN_PREFIX).toBe(`grpc.${HEALTH_PACKAGE}.${HEALTH_SERVICE}/`)
+    })
+
+    it('drops the health checks that start a trace', () => {
+      expect(decision()).toBe(SamplingDecision.NOT_RECORD)
+    })
+
+    it('drops what a dropped span does, though the wrapped sampler would record it', () => {
+      const span = new TracerProvider({ sampler }).getTracer('test').startSpan(`${HEALTH_SPAN_PREFIX}Check`)
+      expect(span.isRecording()).toBe(false)
+      expect(decision(trace.setSpan(ROOT_CONTEXT, span), 'GET')).toBe(SamplingDecision.NOT_RECORD)
+    })
+
+    it('leaves every other decision to the sampler it wraps', () => {
+      expect(decision(context(1))).toBe(SamplingDecision.RECORD_AND_SAMPLED)
+      expect(decision(context(0, true), 'GET')).toBe(SamplingDecision.RECORD_AND_SAMPLED)
+      expect(decision(ROOT_CONTEXT, 'grpc.post.PostService/FindAll')).toBe(SamplingDecision.RECORD_AND_SAMPLED)
+      expect(sampler.toString()).toBe('ProbeFilter{AlwaysOnSampler}')
+    })
   })
 })
