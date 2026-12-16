@@ -1339,6 +1339,76 @@ describe('API gateway (end to end)', () => {
         expect((await call('get', '/comments/count')).body.count).toBe(0)
       })
 
+      it('shows the comments again when hiding them fails part way', async () => {
+        const author = await signupAndLogin()
+        const other = await signupAndLogin('rafa@example.com')
+        const post = await write(author.cookie, 'Published', true)
+        await call('post', '/comments', { body: { text: 'Nice', postId: post.id }, cookie: other.cookie })
+        vi.spyOn(comments, 'setPostVisibility').mockImplementationOnce((visibility) => {
+          FakeService.prototype.setPostVisibility.call(comments, visibility)
+
+          return unavailable()
+        })
+
+        expectError(await call('patch', `/posts/${post.id}`, { body: { published: false }, cookie: author.cookie }), 500, 'INTERNAL_SERVER_ERROR')
+        expect(posts.rows[0].published).toBe(true)
+        expect((await call('get', '/comments/count')).body.count).toBe(1)
+      })
+
+      it('hides a comment created while its post was being unpublished', async () => {
+        const author = await signupAndLogin()
+        const other = await signupAndLogin('rafa@example.com')
+        const post = await write(author.cookie, 'Published', true)
+        // Created between the hiding of the post's comments and the post's change, by someone who found it published
+        vi.spyOn(posts, 'update').mockImplementationOnce((query, metadata) => {
+          comments.rows.push({ id: randomUUID(), text: 'Meanwhile', post: post.id, author: other.user.id, postDraft: false, postAuthor: author.user.id, version: 0 })
+
+          return FakeService.prototype.update.call(posts, query, metadata)
+        })
+
+        expect((await call('patch', `/posts/${post.id}`, { body: { published: false }, cookie: author.cookie })).status).toBe(200)
+        expect((await call('get', '/comments/count')).body.count).toBe(0)
+      })
+
+      it('takes back a new comment on a post deleted meanwhile', async () => {
+        const author = await signupAndLogin()
+        const other = await signupAndLogin('rafa@example.com')
+        const post = await write(author.cookie, 'Published', true)
+        vi.spyOn(comments, 'create').mockImplementationOnce((data) => {
+          posts.rows.length = 0
+
+          return FakeService.prototype.create.call(comments, data)
+        })
+
+        expectError(await call('post', '/comments', { body: { text: 'Too late', postId: post.id }, cookie: other.cookie }), 400, 'BAD_USER_INPUT', 'Post not found.')
+        expect(comments.rows).toEqual([])
+      })
+
+      it('takes back a new comment when its post cannot be read again', async () => {
+        const author = await signupAndLogin()
+        const other = await signupAndLogin('rafa@example.com')
+        const post = await write(author.cookie, 'Published', true)
+        vi.spyOn(posts, 'findUnique')
+          .mockImplementationOnce((query) => FakeService.prototype.findUnique.call(posts, query))
+          .mockReturnValueOnce(unavailable())
+
+        expectError(await call('post', '/comments', { body: { text: 'Unsure', postId: post.id }, cookie: other.cookie }), 500, 'INTERNAL_SERVER_ERROR')
+        expect(comments.rows).toEqual([])
+      })
+
+      it('shows a new comment on a draft published meanwhile', async () => {
+        const author = await signupAndLogin()
+        const draft = await write(author.cookie, 'Draft', false)
+        vi.spyOn(comments, 'create').mockImplementationOnce((data) => {
+          posts.rows[0].published = true
+
+          return FakeService.prototype.create.call(comments, data)
+        })
+
+        expect((await call('post', '/comments', { body: { text: 'First', postId: draft.id }, cookie: author.cookie })).status).toBe(201)
+        expect((await call('get', '/comments/count')).body.count).toBe(1)
+      })
+
       it("does not hide the comments of another user's post", async () => {
         const author = await signupAndLogin()
         const other = await signupAndLogin('rafa@example.com')
