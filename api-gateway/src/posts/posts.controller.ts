@@ -26,6 +26,8 @@ import { requestContext } from '../logging/request-context'
 import { QueryUtils } from '../utils/query.utils'
 import { EVENT_BUS } from '../commons/commons.constants'
 import { POSTS_SERVICE_CLIENT, POSTS_SERVICE, POST_ADDED } from './posts.constants'
+import { ICommentsService } from '../comments/comments.interface'
+import { COMMENTS_SERVICE, COMMENTS_SERVICE_CLIENT } from '../comments/comments.constants'
 import { USER_METADATA_KEY } from '../grpc/client-options'
 
 const WHERE_DESCRIPTION = 'A filter of the posts, as JSON, e.g. {"published":{"equals":true}}. Combined with q using AND.'
@@ -40,6 +42,9 @@ export class PostsController implements OnModuleInit {
   constructor(
     @Inject(POSTS_SERVICE_CLIENT)
     private readonly postsServiceClient: ClientGrpcProxy,
+
+    @Inject(COMMENTS_SERVICE_CLIENT)
+    private readonly commentsServiceClient: ClientGrpcProxy,
 
     @Inject(EVENT_BUS)
     private readonly eventBus: EventBus,
@@ -57,8 +62,11 @@ export class PostsController implements OnModuleInit {
 
   private postsService: IPostsService
 
+  private commentsService: ICommentsService
+
   onModuleInit(): void {
     this.postsService = this.postsServiceClient.getService<IPostsService>(POSTS_SERVICE)
+    this.commentsService = this.commentsServiceClient.getService<ICommentsService>(COMMENTS_SERVICE)
   }
 
   @Get('posts')
@@ -174,7 +182,10 @@ export class PostsController implements OnModuleInit {
   @Patch('posts/:id')
   @UseGuards(JwtAuthGuard)
   @ApiSignedIn()
-  @ApiOperation({ summary: 'Edit a post', description: 'Only its author may. A draft that this publishes is announced on GET /posts/events.' })
+  @ApiOperation({
+    summary: 'Edit a post',
+    description: 'Only its author may. A draft that this publishes is announced on GET /posts/events. Unpublishing a post hides its comments from everyone but its author, until it is published again.'
+  })
   @ApiOkResponse({ type: Post })
   @ApiErrors(400, 401, 403, 404)
   async updatePost(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Body() data: UpdatePostInput, @Query() { expand }: PostExpandQuery): Promise<Post> {
@@ -184,6 +195,14 @@ export class PostsController implements OnModuleInit {
 
     // A draft that this update publishes is announced then, as createPost announces a post created published
     const wasDraft = data.published === true && (await this.isDraft(id))
+
+    // The comments of a post that becomes a draft are hidden before it changes, and only when the caller is its
+    // author: if that fails, the post stays published, with its comments
+    if (data.published === false) {
+      const current = await lastValueFrom(this.postsService.findUnique({ id }))
+
+      if (current.author === user.id) await lastValueFrom(this.commentsService.setPostVisibility({ post: id, draft: true, author: user.id }))
+    }
 
     const post = await lastValueFrom(
       this.postsService.update(
@@ -197,6 +216,9 @@ export class PostsController implements OnModuleInit {
       )
     )
 
+    // Shown again once it is published. A failure is answered as one, so that the client retries: the update is idempotent
+    if (post.published && data.published === true) await lastValueFrom(this.commentsService.setPostVisibility({ post: id, draft: false, author: post.author }))
+
     if (wasDraft && post.published) await this.eventBus.publish(POST_ADDED, post)
 
     return (await this.expander.posts([post], expand))[0]
@@ -206,7 +228,7 @@ export class PostsController implements OnModuleInit {
   @UseGuards(JwtAuthGuard)
   @ApiSignedIn()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a post', description: 'Only its author may: the post of another user is answered as not found.' })
+  @ApiOperation({ summary: 'Delete a post', description: 'Only its author may: the post of another user is answered as not found. Its comments are deleted with it.' })
   @ApiNoContentResponse()
   @ApiErrors(400, 401, 404)
   async deletePost(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
@@ -217,6 +239,11 @@ export class PostsController implements OnModuleInit {
     )
 
     if (count === 0) throw notFoundError()
+
+    // The post is gone by then: a failure here is logged, not answered as one that the client would retry, finding no post
+    await lastValueFrom(this.commentsService.deleteMany({ where: JSON.stringify({ post: id }) })).catch((error: unknown) =>
+      this.logger.error({ err: error, postId: id }, 'Failed to delete the comments of a deleted post')
+    )
   }
 
   /** A page of posts, with the query's search, filter, order and expand, within `scope` (such as an author). */

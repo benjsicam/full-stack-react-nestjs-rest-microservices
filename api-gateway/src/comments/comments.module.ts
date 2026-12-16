@@ -8,13 +8,14 @@ import { CommentsController } from './comments.controller'
 import { UtilsModule } from '../utils/utils.module'
 import { grpcChannelOptions } from '../grpc/client-options'
 import { ExpandModule } from '../expand/expand.module'
+import { PostsModule } from '../posts/posts.module'
 import { CommonsModule } from '../commons/commons.module'
 import { HttpModule } from '../http/http.module'
 import { ENV } from '../commons/env.constants'
 import { COMMENTS_SERVICE_CLIENT, COMMENT_PACKAGE } from './comments.constants'
 
 @Module({
-  imports: [ConfigModule, CommonsModule, HttpModule, UtilsModule, forwardRef(() => ExpandModule)],
+  imports: [ConfigModule, CommonsModule, HttpModule, UtilsModule, forwardRef(() => ExpandModule), forwardRef(() => PostsModule)],
   controllers: [CommentsController],
   providers: [
     {
