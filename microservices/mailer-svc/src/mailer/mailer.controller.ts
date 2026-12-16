@@ -43,7 +43,7 @@ export class MailerController {
 
     if ('invalid' in result) throw invalidArgument(ERROR_MESSAGES.INVALID_FIELD(result.invalid))
 
-    await withSpan(SEND_MAIL_SPAN, { [ATTR_MAIL_TEMPLATE]: template }, () => this.service.sendMail({ to, subject, template, context: { ...result.context, subject } }), SpanKind.CLIENT)
+    await withSpan(SEND_MAIL_SPAN, { [ATTR_MAIL_TEMPLATE]: template }, () => this.service.sendMail({ to, subject, template, text: TEMPLATES[template].text(result.context), context: { ...result.context, subject } }), SpanKind.CLIENT)
 
     return { isSent: true }
   }
