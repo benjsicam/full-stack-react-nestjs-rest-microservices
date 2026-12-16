@@ -1292,6 +1292,53 @@ describe('API gateway (end to end)', () => {
         expect(await visible()).toEqual({ list: ['Nice'], ofPost: ['Nice'], count: 1, one: 200 })
       })
 
+      const unavailable = () => throwError(() => Object.assign(new Error('14 UNAVAILABLE'), { code: 14, details: 'No connection established' }))
+
+      it('shows the comments again when the post cannot be unpublished', async () => {
+        const author = await signupAndLogin()
+        const other = await signupAndLogin('rafa@example.com')
+        const post = await write(author.cookie, 'Published', true)
+        await call('post', '/comments', { body: { text: 'Nice', postId: post.id }, cookie: other.cookie })
+        vi.spyOn(posts, 'update').mockReturnValueOnce(unavailable())
+
+        expectError(await call('patch', `/posts/${post.id}`, { body: { published: false }, cookie: author.cookie }), 500, 'INTERNAL_SERVER_ERROR')
+        expect(comments.calls.filter(({ method }) => method === 'setPostVisibility').map(({ args }) => args[0].draft)).toEqual([true, false])
+        expect((await call('get', '/comments/count')).body.count).toBe(1)
+      })
+
+      it('takes back a new comment that cannot be hidden, on a post unpublished meanwhile', async () => {
+        const author = await signupAndLogin()
+        const other = await signupAndLogin('rafa@example.com')
+        const post = await write(author.cookie, 'Published', true)
+        // Unpublished between createComment's look at the post and the comment's creation
+        vi.spyOn(comments, 'create').mockImplementationOnce((data) => {
+          posts.rows[0].published = false
+
+          return FakeService.prototype.create.call(comments, data)
+        })
+        vi.spyOn(comments, 'setPostVisibility').mockReturnValueOnce(unavailable())
+
+        expectError(await call('post', '/comments', { body: { text: 'Too late', postId: post.id }, cookie: other.cookie }), 500, 'INTERNAL_SERVER_ERROR')
+        expect(comments.rows).toEqual([])
+      })
+
+      it('hides a new comment on a post unpublished meanwhile', async () => {
+        const author = await signupAndLogin()
+        const other = await signupAndLogin('rafa@example.com')
+        const post = await write(author.cookie, 'Published', true)
+        vi.spyOn(comments, 'create').mockImplementationOnce((data) => {
+          posts.rows[0].published = false
+
+          return FakeService.prototype.create.call(comments, data)
+        })
+
+        const created = await call('post', '/comments', { body: { text: 'Too late', postId: post.id }, cookie: other.cookie })
+
+        expect(created.status).toBe(201)
+        expect(comments.rows).toEqual([expect.objectContaining({ text: 'Too late', postDraft: true, postAuthor: author.user.id })])
+        expect((await call('get', '/comments/count')).body.count).toBe(0)
+      })
+
       it("does not hide the comments of another user's post", async () => {
         const author = await signupAndLogin()
         const other = await signupAndLogin('rafa@example.com')
@@ -1539,6 +1586,24 @@ describe('API gateway (end to end)', () => {
       while (titles.at(-1) !== 'Last') titles.push(((await stream.next()).data as any).title)
 
       expect(titles).toEqual(['Published', 'Withdrawn', 'Republished', 'Last'])
+    })
+
+    it('announces a published draft once, even when its comments cannot be shown at first', async () => {
+      const { cookie } = await signupAndLogin()
+      const stream = await open('/posts/events')
+      const draft = (await createPost(cookie, 'Draft', false)).id
+      vi.spyOn(comments, 'setPostVisibility').mockReturnValueOnce(throwError(() => Object.assign(new Error('14 UNAVAILABLE'), { code: 14, details: 'No connection established' })))
+
+      // The client retries the failed update: the post is published by then
+      expect((await call('patch', `/posts/${draft}`, { body: { title: 'Published', published: true }, cookie })).status).toBe(500)
+      expect((await call('patch', `/posts/${draft}`, { body: { published: true }, cookie })).status).toBe(200)
+      await createPost(cookie, 'Last')
+
+      const titles: string[] = []
+
+      while (titles.at(-1) !== 'Last') titles.push(((await stream.next()).data as any).title)
+
+      expect(titles).toEqual(['Published', 'Last'])
     })
 
     it('skips an event whose related records cannot load, and carries on', async () => {
